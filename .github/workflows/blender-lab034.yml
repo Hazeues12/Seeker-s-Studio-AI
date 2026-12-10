@@ -41,6 +41,7 @@ jobs:
           sc.render.engine='CYCLES'
           sc.cycles.device='CPU'
           sc.cycles.samples=8
+          sc.cycles.use_denoising=False
           sc.render.resolution_x=320
           sc.render.resolution_y=320
           sc.render.resolution_percentage=100
