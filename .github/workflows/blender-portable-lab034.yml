@@ -1,0 +1,68 @@
+name: Blender portable runtime transfer
+on:
+  push:
+    branches: [experiments/blender-runtime-lab034]
+    paths: ['.github/workflows/blender-portable-lab034.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and verify official Blender archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p parts
+          release=4.5.16
+          archive=blender-${release}-linux-x64.tar.xz
+          base=https://download.blender.org/release/Blender4.5
+          curl --fail --location --retry 2 --max-time 180 -o "$archive" "$base/$archive"
+          curl --fail --location --retry 2 --max-time 30 -o checksums "$base/blender-${release}.sha256"
+          grep -E "[[:space:]]\*?${archive}$" checksums > parts/SHA256SUMS
+          sha256sum --check parts/SHA256SUMS
+          split -b 64M -d -a 2 "$archive" parts/blender.part.
+          ls -lh parts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-manifest
+          path: parts/SHA256SUMS
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-00
+          path: parts/blender.part.00
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-01
+          path: parts/blender.part.01
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-02
+          path: parts/blender.part.02
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-03
+          path: parts/blender.part.03
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-04
+          path: parts/blender.part.04
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-portable-05
+          path: parts/blender.part.05
+          compression-level: 0
+          retention-days: 1
