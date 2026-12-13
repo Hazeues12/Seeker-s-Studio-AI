@@ -32,3 +32,13 @@ test('(automatic) on a later key really goes back to automatic from that key on'
   assert.deepEqual(evaluate(a, 1).cast[0].swaps, {});
   assert.deepEqual(evaluate(a, 2).cast[0].swaps, {});
 });
+
+test('evaluate reports who is talking and the caption', () => {
+  const a = { ...anim([key(0, 0, 0)]), captions: true, voice: [{ id: 'voice-1', clipId: 'c', castIndex: 0, start: 1, duration: 1, cues: [{ t: 0, shape: 'D' }], text: 'Hi' }] };
+  assert.equal(evaluate(a, 1.5).cast[0].talk, 'D'); assert.equal(evaluate(a, 1.5).caption, 'Hi');
+  assert.equal(evaluate(a, 0.5).cast[0].talk, null); assert.equal(evaluate(a, 0.5).caption, null);
+});
+test('old shots without voice still evaluate', () => {
+  const s = evaluate(anim([key(0, 0, 0)]), 1);
+  assert.equal(s.cast[0].talk, null); assert.equal(s.caption, null);
+});

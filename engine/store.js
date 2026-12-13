@@ -28,7 +28,7 @@ export async function saveAnimation(db, anim) {
 }
 
 const looksValid = anim => anim && typeof anim === 'object' && anim.duration > 0 && anim.fps > 0 && anim.width > 0 && anim.height > 0 &&
-  Array.isArray(anim.cast) && Array.isArray(anim.camera) && anim.cast.every(member => Array.isArray(member?.keys) && member.keys.length);
+  Array.isArray(anim.cast) && Array.isArray(anim.camera) && (anim.voice === undefined || Array.isArray(anim.voice)) && anim.cast.every(member => Array.isArray(member?.keys) && member.keys.length);
 
 // Resolves to the saved animation, null when nothing is saved, or false when the record is damaged.
 export async function loadAnimation(db, id) {

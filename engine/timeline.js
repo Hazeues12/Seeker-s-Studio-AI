@@ -1,6 +1,7 @@
 // Seeker Studio animation engine: deterministic timeline evaluation.
 // evaluate(anim, t) is pure, so the preview and the MP4 export show identical frames.
 import { evaluateFx, shakeOffset, blinkAmount } from './fx.js';
+import { talkAt, captionAt } from './voice.js';
 
 const curves = {
   linear: u => u,
@@ -72,13 +73,14 @@ export function evaluate(anim, t) {
   const cast = (anim.cast || []).map((member, index) => {
     const blink = member.blink === false ? 0 : blinkAmount(member.rigId, index, t);
     const seg = segment(member.keys || [], t);
-    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {}, blink, swaps: {} };
+    const talk = talkAt(anim, index, t);
+    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {}, blink, swaps: {}, talk };
     const [a, b, k] = seg;
     // Raw (uneased) progress decides discrete values like flip.
     const raw = a === b ? 0 : (t - a.t) / (b.t - a.t);
-    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw), blink, swaps: swapsAt(member.keys, t) };
+    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw), blink, swaps: swapsAt(member.keys, t), talk };
   });
-  return { camera, cast, fx: evaluateFx(anim, t) };
+  return { camera, cast, fx: evaluateFx(anim, t), caption: captionAt(anim, t) };
 }
 
 export const frameCount = anim => Math.round(anim.duration * anim.fps);

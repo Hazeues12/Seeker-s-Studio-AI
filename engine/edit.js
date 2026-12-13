@@ -18,7 +18,7 @@ function keyAtPlayhead(anim, castIndex, t) {
   const time = snapTime(anim, t);
   let index = keyIndexAt(keys, time, anim.fps);
   if (index < 0) {
-    const { rigId, blink, swaps, ...pose } = evaluate(anim, time).cast[castIndex];
+    const { rigId, blink, swaps, talk, ...pose } = evaluate(anim, time).cast[castIndex];
     keys.push({ t: time, ease: 'easeInOut', pose });
     keys.sort((a, b) => a.t - b.t);
     index = keys.findIndex(key => key.t === time);
@@ -103,6 +103,10 @@ export function removeCastMember(anim, index) {
   if (anim.cast.length <= 1) return anim;
   const next = clone(anim);
   next.cast.splice(index, 1);
+  if (next.voice) {
+    next.voice = next.voice.filter(line => line.castIndex !== index);
+    for (const line of next.voice) if (line.castIndex > index) line.castIndex--;
+  }
   return next;
 }
 
@@ -110,5 +114,37 @@ export function removeCastMember(anim, index) {
 export function setSwap(anim, castIndex, setId, option, t) {
   const [next, key] = keyAtPlayhead(anim, castIndex, t);
   key.pose.swaps = { ...key.pose.swaps, [setId]: option ?? null };
+  return next;
+}
+
+// ---- voice lines ----
+const lineStart = (anim, start) => Math.min(Math.max(0, snapTime(anim, start)), anim.duration - 1 / anim.fps);
+
+export function addVoiceLine(anim, { clipId, castIndex, start, duration, cues, text = '' }) {
+  const next = clone(anim);
+  next.lastVoiceNumber = (next.lastVoiceNumber || 0) + 1;
+  const id = 'voice-' + next.lastVoiceNumber;
+  next.voice = [...(next.voice || []), { id, clipId, castIndex, start: lineStart(anim, start), duration, cues: clone(cues), text: String(text).trim().slice(0, 200) }];
+  return [next, id];
+}
+
+const editLine = (anim, id, fn) => {
+  const next = clone(anim);
+  const line = (next.voice || []).find(l => l.id === id);
+  if (line) fn(line);
+  return next;
+};
+export const moveVoiceLine = (anim, id, start) => editLine(anim, id, line => { line.start = lineStart(anim, start); });
+export const setVoiceText = (anim, id, text) => editLine(anim, id, line => { line.text = String(text).trim().slice(0, 200); });
+
+export function removeVoiceLine(anim, id) {
+  const next = clone(anim);
+  next.voice = (next.voice || []).filter(line => line.id !== id);
+  return next;
+}
+
+export function setCaptions(anim, on) {
+  const next = clone(anim);
+  next.captions = !!on;
   return next;
 }

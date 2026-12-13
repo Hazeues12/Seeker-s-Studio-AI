@@ -72,7 +72,7 @@ test('addCastMember adds one key at the snapped time and spreads characters acro
 });
 test('removeCastMember removes a member but keeps the last one', () => {
   const a = addCastMember(anim(), 'rin', 0);
-  assert.deepEqual(removeCastMember(a, 0).cast.map(m => m.rigId), ['rin']);
+  assert.deepEqual(dropCast(a, 0).cast.map(m => m.rigId), ['rin']);
   const one = anim();
   assert.equal(removeCastMember(one, 0), one);
 });
@@ -81,4 +81,47 @@ test('setSwap auto-keys at the playhead and null removes the swap', () => {
   const key = a.cast[0].keys.find(k => k.t === 1);
   assert.deepEqual(key.pose.swaps, { mouth: 'E' });
   assert.deepEqual(setSwap(a, 0, 'mouth', null, 1).cast[0].keys.find(k => k.t === 1).pose.swaps, { mouth: null });
+});
+
+import { addVoiceLine, moveVoiceLine, setVoiceText, removeVoiceLine, setCaptions, removeCastMember as dropCast, setPartRotation as rotate } from '../../engine/edit.js';
+const cue = [{ t: 0, shape: 'D' }];
+const voiced = () => {
+  const a = anim(); a.cast.push({ rigId: 'r2', keys: [key(0, 0)] }, { rigId: 'r3', keys: [key(0, 0)] });
+  return a;
+};
+const addLine = (a, castIndex, start = 1) => addVoiceLine(a, { clipId: 'c' + castIndex, castIndex, start, duration: 1, cues: cue });
+
+test('voice lines get fresh ids that are never reused', () => {
+  let [a, id1] = addLine(anim(), 0); let id2; [a, id2] = addLine(a, 0, 2);
+  assert.deepEqual([id1, id2], ['voice-1', 'voice-2']);
+  a = removeVoiceLine(a, id2); const [, id3] = addLine(a, 0);
+  assert.equal(id3, 'voice-3');
+  assert.equal(a.voice.length, 1); assert.equal(a.voice[0].text, '');
+});
+test('voice line starts are snapped and kept inside the shot', () => {
+  const [a, id] = addLine(anim(), 0, 99);
+  assert.ok(Math.abs(a.voice[0].start - (4 - 1 / 24)) < 1e-9);
+  assert.equal(moveVoiceLine(a, id, -1).voice[0].start, 0);
+  assert.equal(moveVoiceLine(a, id, 1.013).voice[0].start, 1);
+});
+test('caption text is trimmed and capped, captions can be switched', () => {
+  const [a, id] = addLine(anim(), 0);
+  assert.equal(setVoiceText(a, id, '  hi  ').voice[0].text, 'hi');
+  assert.equal(setVoiceText(a, id, 'x'.repeat(300)).voice[0].text.length, 200);
+  assert.equal(setCaptions(a, true).captions, true);
+});
+test('removing a character removes their lines and keeps the others pointing at the right character', () => {
+  let a = voiced(); [a] = addLine(a, 0); [a] = addLine(a, 1); [a] = addLine(a, 2);
+  const next = dropCast(a, 0);
+  assert.deepEqual(next.voice.map(l => [l.clipId, l.castIndex]), [['c1', 0], ['c2', 1]]);
+});
+test('voice edits never mutate their input', () => {
+  const [a, id] = addLine(voiced(), 1); const copy = structuredClone(a);
+  moveVoiceLine(a, id, 2); setVoiceText(a, id, 'x'); removeVoiceLine(a, id); setCaptions(a, true); dropCast(a, 0);
+  assert.deepEqual(a, copy);
+});
+test('a key added while someone talks does not store the lip-sync shape', () => {
+  const [a] = addLine(anim(), 0, 0);
+  const k = rotate(a, 0, 'head', 5, 0.5).cast[0].keys.find(k => k.t === 0.5);
+  assert.equal('talk' in k.pose, false);
 });

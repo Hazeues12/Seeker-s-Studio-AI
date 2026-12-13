@@ -44,3 +44,20 @@ test('a rig with eye parts but no eye set keeps scale blink; a rig without eyes 
   assert.ok([...resolveShapes(noEyes, pose(1)).values()].every(v => v === 'base'));
   assert.ok(setSwapShape(withMouth, 'mouth', 'E', 'mouth', box));
 });
+
+import { MOUTH_FALLBACK, MOUTH_OPEN, mouthParts } from '../../engine/swaps.js';
+const talking = (talk, swaps = {}) => ({ blink: 0, swaps, parts: {}, talk });
+const mouthOnly = names => { const rig = structuredClone(withMouth); const set = rig.swaps.find(s => s.kind === 'mouth'); for (const k of Object.keys(set.options)) if (!names.includes(k)) delete set.options[k]; for (const n of names) set.options[n] ??= { mouth: box }; return rig; };
+
+test('a talking mouth shows the lip-sync shape', () => assert.equal(resolveShapes(mouthOnly(['X', 'A', 'D']), talking('D')).get('mouth'), 'mouth:D'));
+test('a missing lip-sync shape falls back to a similar one, then to the drawing', () => {
+  assert.equal(resolveShapes(mouthOnly(['X', 'B']), talking('C')).get('mouth'), 'mouth:B');
+  assert.equal(resolveShapes(mouthOnly(['X']), talking('D')).get('mouth'), 'base');
+});
+test('a mouth chosen on a key beats lip sync', () => assert.equal(resolveShapes(mouthOnly(['A', 'D']), talking('D', { mouth: 'A' })).get('mouth'), 'mouth:A'));
+test('rigs without a mouth set squash their mouth part', () => {
+  assert.deepEqual(mouthParts(starterRig), ['mouth']);
+  assert.deepEqual(mouthParts(withMouth), []);
+  assert.equal(MOUTH_OPEN.X, 1); assert.ok(MOUTH_OPEN.D > MOUTH_OPEN.B);
+  assert.deepEqual(MOUTH_FALLBACK.C, ['B']);
+});
