@@ -26,6 +26,10 @@ export const STUDIO_FILES = [
   'engine/rig-edit.js',
   'engine/swaps.js',
   'engine/images.js',
+  'engine/lipsync.js',
+  'engine/voice.js',
+  'engine/audio.js',
+  'app/voice-panel.js',
   'vendor/pixi.min.js',
   'vendor/pixi-unsafe-eval.min.js',
   'vendor/mediabunny.min.js'

@@ -1,5 +1,5 @@
 // Seeker Studio animation engine: voice sound with the Web Audio API.
-// Sound is decoded from bytes and played from buffers, never through <audio src="blob:">, which the
+// Sound is decoded from bytes and played from buffers, never through an audio element with a blob: URL, which the
 // Mason security policy would block.
 
 export const AUDIO_ERROR = "This sound couldn't be opened. Try an M4A, MP3 or WAV file.";

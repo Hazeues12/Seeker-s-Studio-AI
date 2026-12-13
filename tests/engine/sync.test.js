@@ -32,3 +32,15 @@ test('the Characters page and its modules are synced under their own names', () 
   syncToMason(pub);
   assert.equal(readFileSync(join(pub, 'studio', 'characters.html'), 'utf8'), readFileSync(new URL('../../characters.html', import.meta.url), 'utf8'));
 });
+
+test('every module a shipped file imports is shipped too', () => {
+  const missing = [];
+  for (const file of STUDIO_FILES.filter(f => f.endsWith('.js') && !f.startsWith('vendor/'))) {
+    const text = readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
+    for (const [, spec] of text.matchAll(/(?:import|from)\s*\(?\s*'(\.{1,2}\/[^']+)'/g)) {
+      const target = join(file, '..', spec).replace(/\\/g, '/');
+      if (!STUDIO_FILES.includes(target)) missing.push(file + ' -> ' + target);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
