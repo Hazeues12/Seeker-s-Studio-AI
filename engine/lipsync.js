@@ -34,21 +34,15 @@ export function analyseSpeech(samples, sampleRate, fps = 24) {
   const peak = stats.reduce((m, s) => Math.max(m, s.rms), 0);
   const shapes = stats.map(s => frameShape(s.rms, s.zcr, peak));
 
-  // Smooth: a run shorter than MIN_RUN frames takes the shape before it (or after it, at the start).
-  const runs = [];
-  for (const shape of shapes) {
-    if (runs.length && runs.at(-1).shape === shape) runs.at(-1).length++;
-    else runs.push({ shape, length: 1 });
-  }
-  for (let i = 0; i < runs.length; i++) {
-    if (runs[i].length >= MIN_RUN || runs.length === 1) continue;
-    runs[i].shape = i > 0 ? runs[i - 1].shape : runs[i + 1].shape;
-  }
+  // Hold each shape at least MIN_RUN frames (anime "on twos"): a change waits until the shape before it
+  // has been seen long enough, then takes whatever the voice is doing at that frame.
   const cues = [];
-  let frame = 0;
-  for (const run of runs) {
-    if (!cues.length || cues.at(-1).shape !== run.shape) cues.push({ t: Math.round((frame / fps) * 1e6) / 1e6, shape: run.shape });
-    frame += run.length;
-  }
+  let current = null, since = 0;
+  shapes.forEach((shape, frame) => {
+    if (shape === current || (current !== null && frame - since < MIN_RUN)) return;
+    current = shape;
+    since = frame;
+    cues.push({ t: Math.round((frame / fps) * 1e6) / 1e6, shape });
+  });
   return cues.length ? cues : [{ t: 0, shape: 'X' }];
 }

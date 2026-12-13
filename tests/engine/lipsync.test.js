@@ -25,7 +25,16 @@ test('a rising voice opens through smaller shapes first', () => {
   assert.notEqual(shapes[0], 'D'); assert.equal(shapes.at(-1), 'D'); assert.ok(!shapes.slice(1).includes('X'), shapes.join());
 });
 test('a shape must hold at least 2 frames', () => {
-  assert.deepEqual(analyseSpeech(concat(tone(220, 0.5, 0.5), noise(0.5, 1 / 24), tone(220, 0.5, 0.5)), SR).map(c => c.shape), ['D']);
+  const cues = analyseSpeech(concat(tone(220, 0.5, 0.5), noise(0.5, 1 / 24), tone(220, 0.5, 0.5)), SR);
+  assert.deepEqual(cues.map(c => c.shape), ['D', 'B', 'D']);
+  for (let i = 1; i < cues.length; i++) assert.ok(cues[i].t - cues[i - 1].t >= 2 / 24 - 1e-6, JSON.stringify(cues));
+});
+test('a voice whose loudness rises and falls keeps moving the mouth', () => {
+  const wobble = Float32Array.from({ length: SR }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 220 * i) / SR) * (0.3 + 0.7 * Math.abs(Math.sin(i / 3000))));
+  const cues = analyseSpeech(wobble, SR);
+  assert.ok(new Set(cues.map(c => c.shape)).size >= 2, JSON.stringify(cues));
+  assert.ok(cues.length >= 5, JSON.stringify(cues));
+  for (let i = 1; i < cues.length; i++) assert.ok(cues[i].t - cues[i - 1].t >= 2 / 24 - 1e-6);
 });
 test('cue times sit on frame boundaries', () => {
   for (const c of analyseSpeech(ramp(220, 0.05, 0.5, 2), SR)) assert.ok(Math.abs(c.t * 24 - Math.round(c.t * 24)) < 1e-4);
