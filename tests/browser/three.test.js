@@ -19,3 +19,16 @@ test('three.js renders under the Mason security policy', () => withBlank(async p
   });
   assert.ok(lit[0] > 200 && lit[1] > 80, String(lit));
 }));
+
+test('the starter 3D character loads as a VRM', () => withBlank(async page => {
+  const info = await page.evaluate(async () => {
+    const { GLTFLoader } = await import('/vendor/three/GLTFLoader.js');
+    const { VRMLoaderPlugin } = await import('/vendor/three/three-vrm.module.js');
+    const { makeStarterVrm } = await import('/engine/starter3d.js');
+    const loader = new GLTFLoader(); loader.register(parser => new VRMLoaderPlugin(parser));
+    const gltf = await loader.parseAsync(makeStarterVrm(), '');
+    const vrm = gltf.userData.vrm;
+    return { name: vrm.meta.name, arm: !!vrm.humanoid.getNormalizedBoneNode('leftUpperArm'), aa: !!vrm.expressionManager.getExpression('aa'), blink: !!vrm.expressionManager.getExpression('blink') };
+  });
+  assert.deepEqual(info, { name: 'Seeker 3D', arm: true, aa: true, blink: true });
+}));
