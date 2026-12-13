@@ -42,3 +42,13 @@ test('old shots without voice still evaluate', () => {
   const s = evaluate(anim([key(0, 0, 0)]), 1);
   assert.equal(s.cast[0].talk, null); assert.equal(s.caption, null);
 });
+
+test('on twos holds each pose for two frames while the camera stays smooth', () => {
+  const a = { ...anim([key(0, 0, 0), key(1, 240, 90)]), camera: [{ t: 0, ease: 'linear', x: 0, y: 0, zoom: 1 }, { t: 1, ease: 'linear', x: 240, y: 0, zoom: 1 }], onTwos: true };
+  const f1 = evaluate(a, 1 / 24), f2 = evaluate(a, 2 / 24), f3 = evaluate(a, 3 / 24);
+  assert.equal(f1.cast[0].x, evaluate(a, 0).cast[0].x);
+  assert.notEqual(f2.cast[0].x, f1.cast[0].x);
+  assert.equal(f3.cast[0].x, f2.cast[0].x);
+  assert.notEqual(f1.camera.x, evaluate(a, 0).camera.x);
+  assert.notEqual(evaluate({ ...a, onTwos: false }, 1 / 24).cast[0].x, evaluate(a, 0).cast[0].x);
+});

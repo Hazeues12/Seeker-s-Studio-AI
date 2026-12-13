@@ -125,3 +125,18 @@ test('a key added while someone talks does not store the lip-sync shape', () => 
   const k = rotate(a, 0, 'head', 5, 0.5).cast[0].keys.find(k => k.t === 0.5);
   assert.equal('talk' in k.pose, false);
 });
+
+import { applyPose, setBoneRotation, setOnTwos } from '../../engine/edit.js';
+import { POSES } from '../../engine/poses3d.js';
+test('a pose preset sets its bones on the key at the playhead and keeps the rest', () => {
+  const a = anim(); a.cast[0].keys[0].pose.parts = { 'head.y': 15 };
+  const k = applyPose(a, 0, 'stand', 0).cast[0].keys[0];
+  assert.equal(k.pose.parts['leftUpperArm.z'], POSES.stand.parts['leftUpperArm.z']);
+  assert.equal(k.pose.parts['head.y'], 15);
+  assert.equal(applyPose(a, 0, 'nope', 0), a);
+});
+test('bone rotations are stored as flat parts and on twos can be switched', () => {
+  const k = setBoneRotation(anim(), 0, 'leftLowerArm', 'x', -30, 1).cast[0].keys.find(k => k.t === 1);
+  assert.equal(k.pose.parts['leftLowerArm.x'], -30);
+  assert.equal(setOnTwos(anim(), true).onTwos, true);
+});

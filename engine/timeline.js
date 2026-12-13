@@ -70,7 +70,10 @@ export function evaluate(anim, t) {
   const shake = shakeOffset(anim, t);
   camera.x += shake.dx;
   camera.y += shake.dy;
+  // Animating on twos: poses hold for two 24 fps frames while the camera stays smooth.
+  const tc = anim.onTwos ? Math.floor(t * 12 + 1e-9) / 12 : t;
   const cast = (anim.cast || []).map((member, index) => {
+    const t = tc;
     const blink = member.blink === false ? 0 : blinkAmount(member.rigId, index, t);
     const seg = segment(member.keys || [], t);
     const talk = talkAt(anim, index, t);

@@ -28,11 +28,21 @@ export const STUDIO_FILES = [
   'engine/images.js',
   'engine/lipsync.js',
   'engine/voice.js',
+  'engine/poses3d.js',
   'engine/audio.js',
   'app/voice-panel.js',
+  'app/models-panel.js',
+  'engine/models.js',
+  'engine/starter3d.js',
   'vendor/pixi.min.js',
   'vendor/pixi-unsafe-eval.min.js',
-  'vendor/mediabunny.min.js'
+  'vendor/mediabunny.min.js',
+  'vendor/three/three.module.js',
+  'vendor/three/three.core.js',
+  'vendor/three/GLTFLoader.js',
+  'vendor/three/BufferGeometryUtils.js',
+  'vendor/three/SkeletonUtils.js',
+  'vendor/three/three-vrm.module.js'
 ];
 
 export function syncToMason(publicDir) {

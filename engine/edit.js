@@ -2,6 +2,7 @@
 // Every function returns a NEW animation and never mutates its input, so undo is a stack of snapshots.
 import { evaluate } from './timeline.js';
 import { FX_TYPES } from './fx.js';
+import { POSES, partKey } from './poses3d.js';
 
 const clone = value => structuredClone(value);
 
@@ -148,3 +149,16 @@ export function setCaptions(anim, on) {
   next.captions = !!on;
   return next;
 }
+
+export function applyPose(anim, castIndex, poseName, t) {
+  const pose = POSES[poseName];
+  if (!pose) return anim;
+  const [next, key] = keyAtPlayhead(anim, castIndex, t);
+  key.pose.parts = { ...key.pose.parts, ...pose.parts };
+  return next;
+}
+
+export const setBoneRotation = (anim, castIndex, bone, axis, degrees, t) =>
+  setPartRotation(anim, castIndex, partKey(bone, axis), degrees, t);
+
+export const setOnTwos = (anim, on) => ({ ...anim, onTwos: !!on });
