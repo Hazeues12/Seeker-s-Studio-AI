@@ -23,14 +23,14 @@ export function renderTimeline(container, anim, { frame, selection, rigs, onSele
     row.dataset.track = trackId;
     row.append(el('span', 'track-label', label));
     const lane = el('div', 'lane');
-    keys.forEach((key, index) => {
+    keys.forEach(key => {
       const button = el('button', 'key', '◆');
       button.type = 'button';
       button.dataset.time = String(Math.round(key.t * 1000) / 1000);
       button.setAttribute('aria-label', label + ' keyframe at ' + key.t.toFixed(2) + ' seconds');
-      if (selection?.kind === 'key' && sameTrack(selection.track, track) && selection.index === index) button.classList.add('selected');
+      if (selection?.kind === 'key' && sameTrack(selection.track, track) && Math.abs(selection.t - key.t) < 1e-6) button.classList.add('selected');
       button.style.left = pct(key.t);
-      button.addEventListener('click', () => onSelect({ kind: 'key', track, index }));
+      button.addEventListener('click', () => onSelect({ kind: 'key', track, t: key.t }));
       lane.append(button);
     });
     row.append(lane);

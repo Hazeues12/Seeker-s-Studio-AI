@@ -75,8 +75,10 @@ export function addFx(anim, type, t) {
   const next = clone(anim);
   next.fx = next.fx || [];
   const number = Math.max(0, ...next.fx.map(clip => Number(String(clip.id).replace('fx-', '')) || 0)) + 1;
-  const start = spec.length === Infinity ? 0 : snapTime(anim, t);
-  const end = spec.length === Infinity ? anim.duration : Math.min(anim.duration, Math.round((start + spec.length) * 1e6) / 1e6);
+  const round = value => Math.round(value * 1e6) / 1e6;
+  // Near the end of the shot the clip moves back, so it never ends up too short to play.
+  const start = spec.length === Infinity ? 0 : Math.max(0, Math.min(snapTime(anim, t), round(anim.duration - spec.length)));
+  const end = spec.length === Infinity ? anim.duration : Math.min(anim.duration, round(start + spec.length));
   next.fx.push({ id: 'fx-' + number, type, start, end, params: { ...spec.params } });
   return next;
 }

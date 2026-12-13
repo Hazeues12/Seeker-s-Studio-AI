@@ -58,3 +58,7 @@ test('addFx uses default lengths, clamps to the shot, spans the shot for bgScrol
   assert.throws(() => addFx(anim(), 'lasers', 1), /Unknown effect/);
 });
 test('removeFx removes by id', () => assert.equal(removeFx(addFx(anim(), 'shake', 1), 'fx-1').fx.length, 0));
+test('addFx near the end of the shot moves the clip back so it keeps its full length', () => {
+  const a = addFx(anim(), 'impactFlash', 4);
+  assert.deepEqual([a.fx[0].start, a.fx[0].end], [3.7, 4]);
+});

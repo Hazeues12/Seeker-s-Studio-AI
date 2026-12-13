@@ -3,7 +3,7 @@ import { createStage, setBackgrounds } from '../engine/renderer.js';
 import { evaluate, frameCount, frameTime } from '../engine/timeline.js';
 import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
 import { exportMp4 } from '../engine/export.js';
-import { setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
+import { keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
 import { renderTimeline, FX_LABELS } from './timeline-view.js';
 import { openStore, saveAnimation, loadAnimation } from '../engine/store.js';
 
@@ -34,7 +34,8 @@ function selectedKey() {
   const sel = studio.selection;
   if (sel?.kind !== 'key') return null;
   const keys = sel.track === 'camera' ? studio.anim.camera : studio.anim.cast[sel.track.cast]?.keys;
-  return keys?.[sel.index] ? { key: keys[sel.index], keys } : null;
+  const index = keys ? keyIndexAt(keys, sel.t, studio.anim.fps) : -1;
+  return index >= 0 ? { key: keys[index], keys, index } : null;
 }
 
 function refreshPanel() {
@@ -99,10 +100,12 @@ studio.undo = () => {
 // ---- dragging on the stage ----
 let drag = null;
 const degrees = rad => (rad * 180) / Math.PI;
+const TAP_SLOP = 6; // screen pixels a finger may wobble before a tap becomes a drag
 
 function onPointer(e) {
   if (studio.exporting) return;
   if (e.phase === 'down') {
+    drag = null;
     if (e.partId == null) return;
     setPlaying(false);
     const t = frameTime(studio.frame, studio.anim.fps);
@@ -117,8 +120,19 @@ function onPointer(e) {
     return;
   }
   if (!drag) return;
+  if (e.phase === 'cancel') {
+    // A system gesture took the touch: put the shot back as it was before this drag.
+    if (drag.moved) { studio.anim = drag.base; studio.undoStack.pop(); }
+    drag = null;
+    show(studio.frame);
+    return;
+  }
   if (e.phase === 'move') {
-    if (!drag.moved) { pushUndo(drag.base); drag.moved = true; }
+    if (!drag.moved) {
+      const toScreen = studio.stage.canvas.getBoundingClientRect().width / studio.anim.width;
+      if (Math.hypot(e.x - drag.x, e.y - drag.y) * toScreen < TAP_SLOP) return;
+      pushUndo(drag.base); drag.moved = true;
+    }
     if (drag.partId === 'torso') {
       const w = studio.stage.toWorld(e.x, e.y);
       studio.anim = setPosition(drag.base, drag.castIndex, drag.startPos.x + w.x - drag.startWorld.x, drag.startPos.y + w.y - drag.startWorld.y, drag.t);
@@ -168,27 +182,45 @@ studio.refresh = refresh;
 
 // ---- autosave (this browser only) ----
 let db = null, saveTimer = 0;
+async function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  try {
+    await saveAnimation(db, studio.anim);
+    document.body.dataset.saved = 'yes';
+    $('save-status').textContent = 'Saved on this device.';
+  } catch {
+    $('save-status').textContent = "Couldn't save this change on this device.";
+  }
+}
 function scheduleSave() {
   if (!db) return;
   document.body.dataset.saved = 'no';
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    try {
-      await saveAnimation(db, studio.anim);
-      document.body.dataset.saved = 'yes';
-      $('save-status').textContent = 'Saved on this device.';
-    } catch {
-      $('save-status').textContent = "Couldn't save this change on this device.";
-    }
-  }, 300);
+  saveTimer = setTimeout(saveNow, 300);
 }
 studio.onChange = scheduleSave;
+// Leaving or hiding the page (reload, app switch on iPhone) saves a pending edit right away.
+const flush = () => { if (saveTimer) saveNow(); };
+addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
+// A saved shot is only used if this version can draw every frame of it.
+function canOpen(anim) {
+  try {
+    if (!anim.cast.every(member => studio.rigs[member.rigId])) return false;
+    for (let i = 0; i <= frameCount(anim); i++) evaluate(anim, frameTime(i, anim.fps));
+    return true;
+  } catch { return false; }
+}
+
+const OPEN_TIMEOUT_MS = 2000; // some WebKit versions never answer indexedDB.open
 async function loadSaved() {
   try {
-    db = await openStore();
+    db = await Promise.race([openStore(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), OPEN_TIMEOUT_MS))]);
     const saved = await loadAnimation(db, starterShot.id);
-    if (saved) studio.anim = saved;
+    if (saved && canOpen(saved)) studio.anim = saved;
+    else if (saved !== null) $('save-status').textContent = "Your saved shot couldn't be opened, so the starter is showing. It stays saved until you change something.";
   } catch {
     db = null;
     $('save-status').textContent = 'Autosave is off in this browser.';
@@ -234,14 +266,14 @@ function wire() {
   $('export').addEventListener('click', runExport);
   $('undo').addEventListener('click', () => studio.undo());
   $('ease').addEventListener('change', () => {
-    const sel = studio.selection;
-    if (sel?.kind === 'key') studio.edit(a => setKeyEase(a, sel.track, sel.index, $('ease').value));
+    const sel = studio.selection, key = selectedKey();
+    if (key) studio.edit(a => setKeyEase(a, sel.track, key.index, $('ease').value));
   });
   $('delete-selection').addEventListener('click', () => {
-    const sel = studio.selection;
-    if (!sel) return;
+    const sel = studio.selection, key = selectedKey();
+    if (!sel || (sel.kind === 'key' && !key)) return;
     studio.selection = null;
-    studio.edit(a => (sel.kind === 'key' ? deleteKey(a, sel.track, sel.index) : removeFx(a, sel.id)));
+    studio.edit(a => (sel.kind === 'key' ? deleteKey(a, sel.track, key.index) : removeFx(a, sel.id)));
     refresh();
   });
   for (const button of document.querySelectorAll('[data-camera]')) {

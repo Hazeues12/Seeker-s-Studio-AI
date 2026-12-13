@@ -121,18 +121,24 @@ export async function createStage(host, { width, height }) {
   // Pointer input: one handler gets down/move/up in stage pixels; the part is chosen on "down".
   app.stage.eventMode = 'static';
   app.stage.hitArea = app.screen;
-  let handler = null, held = null;
+  // Only the finger that started the drag counts; other fingers are ignored until it lifts.
+  let handler = null, held = null, heldId = null;
   const emit = (phase, e, part) => handler?.({ phase, castIndex: part?.castIndex ?? null, partId: part?.partId ?? null, x: e.global.x, y: e.global.y });
   app.stage.on('pointerdown', e => {
+    if (held) return;
     let target = e.target;
     while (target && !target.seekerPart) target = target.parent;
     held = target?.seekerPart ?? { castIndex: null, partId: null };
+    heldId = e.pointerId;
     emit('down', e, held);
   });
-  app.stage.on('globalpointermove', e => { if (held) emit('move', e, held); });
-  const release = e => { if (held) { const part = held; held = null; emit('up', e, part); } };
+  app.stage.on('globalpointermove', e => { if (held && e.pointerId === heldId) emit('move', e, held); });
+  const release = e => { if (held && e.pointerId === heldId) { const part = held; held = null; emit('up', e, part); } };
   app.stage.on('pointerup', release);
   app.stage.on('pointerupoutside', release);
+  // Pixi does not report pointercancel (iOS sends it when a system gesture takes the touch).
+  const cancel = e => { if (held && e.pointerId === heldId) { const part = held; held = null; handler?.({ phase: 'cancel', castIndex: part.castIndex, partId: part.partId }); } };
+  app.canvas.addEventListener('pointercancel', cancel);
 
   const render = () => app.renderer.render(app.stage);
 

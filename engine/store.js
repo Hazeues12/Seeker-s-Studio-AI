@@ -26,10 +26,12 @@ export async function saveAnimation(db, anim) {
   await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
 }
 
-const looksValid = anim => anim && typeof anim === 'object' && anim.duration > 0 && anim.fps > 0 &&
+const looksValid = anim => anim && typeof anim === 'object' && anim.duration > 0 && anim.fps > 0 && anim.width > 0 && anim.height > 0 &&
   Array.isArray(anim.cast) && Array.isArray(anim.camera) && anim.cast.every(member => Array.isArray(member?.keys) && member.keys.length);
 
+// Resolves to the saved animation, null when nothing is saved, or false when the record is damaged.
 export async function loadAnimation(db, id) {
   const record = await promised(db.transaction('animations').objectStore('animations').get(id));
-  return looksValid(record) ? record : null;
+  if (record === undefined) return null;
+  return looksValid(record) ? record : false;
 }
