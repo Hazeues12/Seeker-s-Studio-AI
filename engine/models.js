@@ -9,7 +9,7 @@ const MAX_TEXTURE = 2048;
 
 let libs = null;
 // three.js is only downloaded when a 3D character is first needed.
-async function three() {
+export async function three() {
   libs ??= Promise.all([import('../vendor/three/three.module.js'), import('../vendor/three/GLTFLoader.js'), import('../vendor/three/three-vrm.module.js')])
     .then(([THREE, { GLTFLoader }, VRM]) => ({ THREE, GLTFLoader, VRM }));
   return libs;

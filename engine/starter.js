@@ -79,3 +79,30 @@ export const backgrounds = {
     ]
   }
 };
+
+// The 3D starter: the built-in 3D character on the same rooftop, waving. Animated on twos, anime style.
+const STAND3D = { 'leftUpperArm.z': -70, 'rightUpperArm.z': 70, 'leftLowerArm.z': -5, 'rightLowerArm.z': 5, 'head.z': 0 };
+const pose3d = parts => ({ x: 640, y: 540, scale: 1, flip: false, parts: { ...STAND3D, ...parts } });
+export const starter3dShot = {
+  id: 'shot-3d-1',
+  mode3d: true,
+  onTwos: true,
+  duration: 6,
+  fps: 24,
+  width: 1280,
+  height: 720,
+  background: 'rooftop-night',
+  fx: [],
+  cast: [{
+    rigId: 'starter-3d',
+    keys: [
+      { t: 0, ease: 'linear', pose: pose3d({}) },
+      { t: 1.5, ease: 'easeInOut', pose: pose3d({ 'rightUpperArm.z': -60, 'rightLowerArm.z': -30, 'head.z': 8 }) },
+      { t: 2.25, ease: 'easeInOut', pose: pose3d({ 'rightUpperArm.z': -60, 'rightLowerArm.z': 20, 'head.z': 8 }) },
+      { t: 3, ease: 'easeInOut', pose: pose3d({ 'rightUpperArm.z': -60, 'rightLowerArm.z': -30, 'head.z': 8 }) },
+      { t: 4.5, ease: 'easeInOut', pose: pose3d({}) },
+      { t: 6, ease: 'linear', pose: pose3d({}) }
+    ]
+  }],
+  camera: starterShot.camera.map(key => ({ ...key }))
+};
