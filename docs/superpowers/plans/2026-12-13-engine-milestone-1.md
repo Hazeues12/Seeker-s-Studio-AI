@@ -18,6 +18,9 @@
 - iPhone Safari: touch-first, 44px minimum tap targets, no hover-only controls.
 - Do not touch existing storage keys or files (`index.html`, `sequence*.js`, `episodes.js`, …) in this milestone.
 - No API key, account or network call needed to animate or export.
+- Must run unchanged on the MasonAI website (Mason Live, Cloudflare Worker), which sends this CSP on HTML:
+  `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`.
+  So: no inline `<script>` / `<style>` / `style=""` attributes / inline event handlers; no `eval`/`new Function`; no `blob:` images or media. `tests/browser/serve.js` sends this exact header on `.html` responses, and every browser test fails on any CSP violation (listen for `securitypolicyviolation` and console errors). The MP4 download is an `<a download>` with a `blob:` href (navigation is not covered by this CSP); there is no in-page `<video>` preview in this milestone.
 
 ## Review Focus
 
