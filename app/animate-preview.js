@@ -19,20 +19,23 @@ function show(frame) {
   $('time').textContent = fmt(t) + ' / ' + fmt(anim.duration);
 }
 
-let startWall = 0, startFrame = 0;
+let startWall = 0, startFrame = 0, rafId = 0;
 function tick(now) {
+  rafId = 0;
   if (!studio.playing) return;
   const total = frameCount(studio.anim);
   const frame = startFrame + Math.floor(((now - startWall) / 1000) * studio.anim.fps);
   show(total ? frame % (total + 1) : 0);
-  requestAnimationFrame(tick);
+  rafId = requestAnimationFrame(tick);
 }
 
 export function setPlaying(on) {
+  if (studio.exporting) on = false; // the stage belongs to the exporter until it finishes
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } // never run two playback loops
   studio.playing = on;
   $('play').textContent = on ? '❚❚' : '▶';
   $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
-  if (on) { startWall = performance.now(); startFrame = studio.frame >= frameCount(studio.anim) ? 0 : studio.frame; requestAnimationFrame(tick); }
+  if (on) { startWall = performance.now(); startFrame = studio.frame >= frameCount(studio.anim) ? 0 : studio.frame; rafId = requestAnimationFrame(tick); }
 }
 studio.show = show;
 studio.setPlaying = setPlaying;
@@ -42,7 +45,8 @@ async function runExport() {
   const button = $('export'), status = $('export-status'), link = $('download');
   const shownFrame = studio.frame;
   setPlaying(false);
-  button.disabled = true;
+  studio.exporting = true;
+  button.disabled = $('play').disabled = $('scrub').disabled = true;
   link.hidden = true;
   status.textContent = 'Rendering 0%…';
   try {
@@ -57,8 +61,9 @@ async function runExport() {
   } catch (error) {
     status.textContent = error.message;
   } finally {
+    studio.exporting = false;
     show(shownFrame);
-    button.disabled = false;
+    button.disabled = $('play').disabled = $('scrub').disabled = false;
   }
 }
 
