@@ -14,3 +14,21 @@ test('starter rig is valid and has core parts', () => { validateRig(starterRig);
 test('starter shot evaluates every frame', () => { for (let i = 0; i <= 144; i++) { const s = evaluate(starterShot, i/24); assert.ok(Number.isFinite(s.cast[0].x)); } });
 test('starter shot animates head and arms', () => { const a = evaluate(starterShot,0).cast[0].parts, b = evaluate(starterShot,3).cast[0].parts; assert.notEqual(a.head, b.head); assert.notEqual(a.armR_upper, b.armR_upper); });
 test('starter background exists', () => assert.ok(backgrounds[starterShot.background]));
+import { rootPart, MOUTH_SHAPES, EYE_STATES } from '../../engine/rig.js';
+test('rig constants match Rhubarb and eye states', () => { assert.deepEqual(MOUTH_SHAPES, ['X','A','B','C','D','E','F','G','H']); assert.deepEqual(EYE_STATES, ['open','half','closed']); });
+test('rootPart returns the part without a parent', () => assert.equal(rootPart(starterRig).id, 'torso'));
+test('validateRig accepts image shapes and swap sets', () => {
+  const img = { ...p('face'), shape: { type: 'image', w: 20, h: 20, image: new Blob(['x']) } };
+  const rect = { type: 'rect', w: 5, h: 5, fill: 0 };
+  validateRig({ id: 'r', parts: [img, p('mouth', 'face')], swaps: [{ id: 'mouth', label: 'Mouth', kind: 'mouth', parts: ['mouth'], options: { X: { mouth: rect }, A: { mouth: rect } } }] });
+});
+test('validateRig rejects image shapes without a picture or size', () => {
+  assert.throws(() => validateRig({ id: 'r', parts: [{ ...p('a'), shape: { type: 'image', w: 20, h: 20 } }] }), /a/);
+  assert.throws(() => validateRig({ id: 'r', parts: [{ ...p('a'), shape: { type: 'image', w: 0, h: 20, image: new Blob(['x']) } }] }), /a/);
+});
+test('validateRig rejects swaps naming unknown parts or bad mouth names', () => {
+  const rect = { type: 'rect', w: 5, h: 5, fill: 0 };
+  assert.throws(() => validateRig({ id: 'r', parts: [p('a')], swaps: [{ id: 's', label: 'S', kind: 'custom', parts: ['ghost'], options: { n: { ghost: rect } } }] }), /ghost/);
+  assert.throws(() => validateRig({ id: 'r', parts: [p('a')], swaps: [{ id: 'mouth', label: 'M', kind: 'mouth', parts: ['a'], options: { Z: { a: rect } } }] }), /mouth shape/);
+  assert.throws(() => validateRig({ id: 'r', parts: [p('a')], swaps: [{ id: 'eyes', label: 'E', kind: 'eyes', parts: ['a'], options: { squint: { a: rect } } }] }), /eye state/);
+});

@@ -2,7 +2,14 @@
 // A rig is a tree of rigid parts. Each part rotates around its pivot; a child's
 // rest position is measured from its parent's pivot.
 
-const SHAPES = new Set(['rect', 'ellipse']);
+const SHAPES = new Set(['rect', 'ellipse', 'image']);
+export const MOUTH_SHAPES = ['X', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']; // Rhubarb's mouth shapes
+export const EYE_STATES = ['open', 'half', 'closed'];
+
+const shapeOk = shape => SHAPES.has(shape?.type) &&
+  (shape.type !== 'image' || (shape.w > 0 && shape.h > 0 && typeof Blob !== 'undefined' && shape.image instanceof Blob));
+
+export const rootPart = rig => rig.parts.find(part => part.parent == null);
 
 export function validateRig(rig) {
   const parts = rig?.parts;
@@ -11,7 +18,7 @@ export function validateRig(rig) {
   for (const part of parts) {
     if (!part?.id) throw new Error('A part in rig ' + rig.id + ' has no id.');
     if (byId.has(part.id)) throw new Error('Duplicate part id: ' + part.id);
-    if (!SHAPES.has(part.shape?.type)) throw new Error('Part ' + part.id + ' has an unsupported shape.');
+    if (!shapeOk(part.shape)) throw new Error('Part ' + part.id + ' has an unsupported shape.');
     byId.set(part.id, part);
   }
   for (const part of parts) {
@@ -24,7 +31,22 @@ export function validateRig(rig) {
       seen.add(at.id);
     }
   }
+  for (const set of rig.swaps || []) validateSwapSet(rig, set, byId);
   return rig;
+}
+
+function validateSwapSet(rig, set, byId) {
+  if (!set?.id || !Array.isArray(set.parts) || !set.options || typeof set.options !== 'object') throw new Error('Rig ' + rig.id + ' has a broken swap set.');
+  const allowed = set.kind === 'mouth' ? MOUTH_SHAPES : set.kind === 'eyes' ? EYE_STATES : null;
+  if (!allowed && set.kind !== 'custom') throw new Error('Swap set ' + set.id + ' has an unknown kind.');
+  for (const id of set.parts) if (!byId.has(id)) throw new Error('Swap set ' + set.id + ' names an unknown part: ' + id);
+  for (const [name, shapes] of Object.entries(set.options)) {
+    if (allowed && !allowed.includes(name)) throw new Error(name + ' is not a ' + (set.kind === 'mouth' ? 'mouth shape' : 'eye state') + ' (swap set ' + set.id + ').');
+    for (const [id, shape] of Object.entries(shapes || {})) {
+      if (!byId.has(id)) throw new Error('Swap set ' + set.id + ' names an unknown part: ' + id);
+      if (!shapeOk(shape)) throw new Error('Swap set ' + set.id + ' option ' + name + ' has an unsupported shape.');
+    }
+  }
 }
 
 export function partOrder(rig) {
