@@ -84,3 +84,40 @@ test('exported frames contain the picture, not black', () => withStudio(async pa
   assert.ok(stats.distinct > 5, 'distinct colours ' + stats.distinct);
   assert.ok(stats.bright > 0, 'pink moon pixels ' + stats.bright);
 }));
+
+// Built inside the page (the CSP forbids eval, so the helper can't be passed in as text).
+const TONE = () => {
+  globalThis.tone = async seconds => {
+    const sr = 48000, ctx = new OfflineAudioContext(2, seconds * sr, sr), osc = ctx.createOscillator();
+    osc.connect(ctx.destination); osc.start(0); return ctx.startRendering();
+  };
+};
+
+test('voice sound goes into the MP4 as an audio track', () => withStudio(async page => {
+  await page.evaluate(TONE);
+  const info = await page.evaluate(async () => {
+    const { exportMp4 } = await import('/engine/export.js'); const M = globalThis.Mediabunny;
+    let silent = 0;
+    const blob = await exportMp4(globalThis.seekerAnimate.stage, globalThis.seekerAnimate.anim, { audio: await tone(2), onSilent: () => silent++ });
+    const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS });
+    const track = await input.getPrimaryAudioTrack();
+    return { hasAudio: !!track, codec: track?.codec, duration: await input.computeDuration(), silent };
+  });
+  assert.equal(info.hasAudio, true, 'no audio track');
+  assert.ok(['aac', 'opus'].includes(info.codec), info.codec);
+  assert.ok(Math.abs(info.duration - 6) < 0.15, 'duration ' + info.duration);
+  assert.equal(info.silent, 0);
+}));
+
+test('without an audio encoder the export is silent and says so', () => withStudio(async page => {
+  await page.evaluate(TONE);
+  const info = await page.evaluate(async () => {
+    const { exportMp4 } = await import('/engine/export.js'); const M = globalThis.Mediabunny;
+    const media = { ...M, getFirstEncodableAudioCodec: async () => null };
+    let silent = 0;
+    const blob = await exportMp4(globalThis.seekerAnimate.stage, { ...globalThis.seekerAnimate.anim, duration: 1 }, { audio: await tone(1), media, onSilent: () => silent++ });
+    const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS });
+    return { hasAudio: !!(await input.getPrimaryAudioTrack()), silent, type: blob.type };
+  });
+  assert.deepEqual(info, { hasAudio: false, silent: 1, type: 'video/mp4' });
+}));
