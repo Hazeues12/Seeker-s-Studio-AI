@@ -50,8 +50,8 @@ export const starterShot = {
       { t: 0, ease: 'linear', pose: pose(0, 10, 0) },
       { t: 1.2, ease: 'linear', pose: pose(0, 10, 0) },
       { t: 1.5, ease: 'snap', pose: pose(-14, 10, 0) },
-      { t: 3, ease: 'easeInOut', pose: pose(-14, -150, -40) },
-      { t: 4.2, ease: 'linear', pose: pose(-14, -150, -40) },
+      { t: 3, ease: 'easeInOut', pose: pose(-14, -155, -80) },
+      { t: 4.2, ease: 'linear', pose: pose(-14, -155, -80) },
       { t: 5, ease: 'easeInOut', pose: pose(-6, 10, 0) },
       { t: 6, ease: 'linear', pose: pose(-6, 10, 0) }
     ]

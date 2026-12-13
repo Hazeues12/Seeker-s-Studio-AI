@@ -1,0 +1,20 @@
+:root { color-scheme: dark; --bg: #0d0f1a; --panel: #171a2b; --text: #eef0ff; --muted: #9aa0c3; --accent: #ff7eb6; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.animate { max-width: 1100px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 12px 24px; display: grid; gap: 12px; }
+.bar { display: flex; align-items: baseline; gap: 12px; }
+.bar h1 { margin: 0; font-size: 1.4rem; }
+.shot-name { color: var(--muted); }
+.stage-frame { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; }
+.stage canvas { display: block; width: 100%; height: auto; }
+.stage-error { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
+.stage-error[hidden] { display: none; }
+.controls, .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.controls input[type=range] { flex: 1; min-width: 160px; height: 44px; accent-color: var(--accent); }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 9ch; }
+button, .download { min-height: 44px; min-width: 44px; border-radius: 22px; border: 1px solid #2e3354; background: var(--panel); color: var(--text); font: inherit; padding: 0 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+button.round { width: 52px; height: 52px; padding: 0; font-size: 1.2rem; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #1a0f1a; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+.download[hidden] { display: none; }
+.status { color: var(--muted); }

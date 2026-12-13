@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Seeker Studio — Animate</title>
+<link rel="stylesheet" href="app/animate.css" />
+<script src="vendor/pixi.min.js" defer></script>
+<script src="vendor/pixi-unsafe-eval.min.js" defer></script>
+<script src="vendor/mediabunny.min.js" defer></script>
+<script type="module" src="app/animate-preview.js"></script>
+</head>
+<body data-stage="loading">
+<main class="animate">
+  <header class="bar">
+    <h1>Animate</h1>
+    <span class="shot-name" id="shot-name">Seeker on the rooftop</span>
+  </header>
+  <div class="stage-frame"><div id="stage" class="stage"></div><p id="stage-error" class="stage-error" role="alert" hidden></p></div>
+  <div class="controls">
+    <button type="button" id="play" class="round" aria-label="Play">▶</button>
+    <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Timeline position" />
+    <span id="time" class="time">0:00.0 / 0:00.0</span>
+  </div>
+  <div class="actions">
+    <button type="button" id="export" class="primary" disabled>Export MP4</button>
+    <span id="export-status" class="status" role="status" aria-live="polite"></span>
+    <a id="download" class="download" hidden>Download MP4</a>
+  </div>
+</main>
+</body>
+</html>
