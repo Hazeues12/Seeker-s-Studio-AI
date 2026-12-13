@@ -22,3 +22,14 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .swap-parts { display: grid; gap: 12px; }
 .swap-part { display: grid; gap: 8px; padding: 10px; border: 1px solid #2e3354; border-radius: 12px; }
 .swap-part h3 { margin: 0; font-size: 1rem; }
+
+/* 3D characters */
+.models { margin-top: 16px; }
+.model-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.model-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.models .file-button { position: relative; min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 22px; border: 1px solid #2e3354; background: var(--panel); color: var(--text); cursor: pointer; }
+.models .file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.models .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vroid-link { min-height: 44px; display: inline-flex; align-items: center; color: var(--accent); text-decoration: none; margin-bottom: 8px; }
+.vroid-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#model-status:empty { display: none; }

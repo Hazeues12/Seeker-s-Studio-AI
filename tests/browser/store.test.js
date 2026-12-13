@@ -95,7 +95,7 @@ test('upgrading storage keeps saved characters and shots and adds voice storage'
     const get = (store, id) => new Promise(r => { db.transaction(store).objectStore(store).get(id).onsuccess = e => r(e.target.result); });
     return { version: db.version, stores: [...db.objectStoreNames].sort(), rig: (await get('rigs', 'rig-9'))?.name, shot: (await get('animations', 'shot-1'))?.duration };
   });
-  assert.deepEqual(result, { version: 2, stores: ['animations', 'audio', 'rigs'], rig: 'Old', shot: 3 });
+  assert.deepEqual(result, { version: 3, stores: ['animations', 'audio', 'models', 'rigs'], rig: 'Old', shot: 3 });
 }));
 
 test('voice recordings are kept, looked up and pruned', () => withBlank(async page => {
@@ -113,4 +113,29 @@ test('voice recordings are kept, looked up and pruned', () => withBlank(async pa
   assert.equal(result.same, true); assert.equal(result.mime, 'audio/wav'); assert.equal(result.duration, 1.5);
   assert.equal(result.missing, null); assert.equal(result.removed, 1); assert.equal(result.b, null); assert.equal(result.aStill, true);
   assert.match(result.id, /^clip-[0-9a-f-]{36}$/);
+}));
+
+test('upgrading to version 3 keeps voices and characters and adds 3D character storage', () => withBlank(async page => {
+  const result = await page.evaluate(async () => {
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.open('seeker_studio_anim_v1', 2);
+      req.onupgradeneeded = () => { for (const s of ['rigs', 'animations', 'audio']) req.result.createObjectStore(s, { keyPath: 'id' }); };
+      req.onsuccess = () => {
+        const tx = req.result.transaction(['rigs', 'audio'], 'readwrite');
+        tx.objectStore('rigs').put({ id: 'rig-9', name: 'Old' }); tx.objectStore('audio').put({ id: 'clip-1', blob: new Blob(['x']), mime: 'audio/wav', duration: 1 });
+        tx.oncomplete = () => { req.result.close(); resolve(); }; tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+    const { openStore, loadClip, saveModel, loadModels, deleteModel } = await import('/engine/store.js');
+    const db = await openStore();
+    const clip = await loadClip(db, 'clip-1');
+    await saveModel(db, { id: 'model-1', name: 'Hero', file: new Blob([new Uint8Array(8)], { type: 'model/gltf-binary' }), size: 8 });
+    const tx = db.transaction('models', 'readwrite'); tx.objectStore('models').put({ id: 'broken', name: 'No file' });
+    await new Promise(r => { tx.oncomplete = r; });
+    const listed = (await loadModels(db)).map(m => [m.id, m.name, m.size, m.file instanceof Blob]);
+    await deleteModel(db, 'model-1');
+    return { version: db.version, stores: [...db.objectStoreNames].sort(), clip: !!clip, listed, after: (await loadModels(db)).length };
+  });
+  assert.deepEqual(result, { version: 3, stores: ['animations', 'audio', 'models', 'rigs'], clip: true, listed: [['model-1', 'Hero', 8, true]], after: 0 });
 }));

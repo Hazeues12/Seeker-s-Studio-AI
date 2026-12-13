@@ -1,5 +1,5 @@
 // Seeker Studio: animations, characters and voice recordings saved in this browser (IndexedDB), never uploaded.
-// Version 2 added the 'audio' store; upgrading keeps everything already saved.
+// Version 2 added the 'audio' store and version 3 'models' (3D characters); upgrading keeps everything already saved.
 import { validateRig } from './rig.js';
 export const DB_NAME = 'seeker_studio_anim_v1';
 
@@ -10,9 +10,9 @@ const promised = request => new Promise((resolve, reject) => {
 
 export function openStore() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
+    const request = indexedDB.open(DB_NAME, 3);
     request.onupgradeneeded = () => {
-      for (const name of ['rigs', 'animations', 'audio']) {
+      for (const name of ['rigs', 'animations', 'audio', 'models']) {
         if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
       }
     };
@@ -84,4 +84,22 @@ export async function pruneClips(db, keepIds) {
   for (const id of gone) tx.objectStore('audio').delete(id);
   await done(tx);
   return gone.length;
+}
+
+// ---- 3D characters (VRM files): { id, name, file: Blob, size } ----
+export async function saveModel(db, model) {
+  const tx = db.transaction('models', 'readwrite');
+  tx.objectStore('models').put({ id: model.id, name: model.name, file: model.file, size: model.size });
+  await done(tx);
+}
+
+export async function loadModels(db) {
+  const records = await promised(db.transaction('models').objectStore('models').getAll());
+  return records.filter(record => typeof Blob !== 'undefined' && record?.file instanceof Blob && typeof record.id === 'string');
+}
+
+export async function deleteModel(db, id) {
+  const tx = db.transaction('models', 'readwrite');
+  tx.objectStore('models').delete(id);
+  await done(tx);
 }

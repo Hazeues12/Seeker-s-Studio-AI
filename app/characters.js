@@ -5,6 +5,7 @@ import { starterRig, starterShot } from '../engine/starter.js';
 import { partOrder, rootPart, validateRig } from '../engine/rig.js';
 import { addPart, removePart, updatePart, movePart, movePivot, setParent, setEye, addSwapSet, addSwapOption, setSwapShape, removeSwapSet } from '../engine/rig-edit.js';
 import { openStore, saveRig, loadRigs, deleteRig, loadAnimation } from '../engine/store.js';
+import { initModelsPanel } from './models-panel.js';
 import { decodeImages, shrinkImage, newImageId } from '../engine/images.js';
 
 const $ = id => document.getElementById(id);
@@ -464,6 +465,7 @@ async function start() {
   }
   wire();
   refresh();
+  await initModelsPanel({ getDb: () => db });
   document.body.dataset.stage = 'ready';
 }
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // back/forward cache: reload saved data
