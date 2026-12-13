@@ -268,7 +268,7 @@ studio.setPlaying = setPlaying;
 studio.refresh = refresh;
 
 // ---- autosave (this browser only) ----
-let db = null, saveTimer = 0, savedClipIds = [];
+let db = null, saveTimer = 0, savedClipIds = [], savedDamaged = false;
 let voice = null;
 async function saveNow() {
   clearTimeout(saveTimer);
@@ -309,6 +309,7 @@ async function loadSaved() {
     for (const rig of await loadRigs(db)) studio.rigs[rig.id] = rig;
     const saved = await loadAnimation(db, starterShot.id);
     savedClipIds = Array.isArray(saved?.voice) ? saved.voice.map(line => line?.clipId).filter(Boolean) : [];
+    savedDamaged = saved === false; // its recordings stay until the shot is replaced
     // A character deleted on the Characters page keeps its place in the shot as a stand-in, never losing the shot.
     const missing = saved ? [...new Set(saved.cast.map(member => member.rigId).filter(id => !studio.rigs[id]))] : [];
     for (const id of missing) studio.rigs[id] = { ...structuredClone(starterRig), id, name: 'Deleted character', standIn: true };
@@ -332,13 +333,16 @@ async function runExport() {
   const shownFrame = studio.frame;
   setPlaying(false);
   studio.exporting = true;
+  let exportFinished;
+  studio.exportDone = new Promise(resolve => { exportFinished = resolve; });
+  voice.stopRecording(); // a recording that is still running is added after the export
   button.disabled = true;
   for (const control of editControls()) control.disabled = true;
   link.hidden = true;
   status.textContent = 'Rendering 0%…';
   try {
-    let silent = false;
-    const audio = await voice.mix();
+    const { audio, failed } = await voice.mix();
+    let silent = failed;
     const blob = await exportMp4(studio.stage, studio.anim, { audio, onSilent: () => { silent = true; }, onProgress: p => { status.textContent = 'Rendering ' + p + '%…'; } });
     studio.lastExport = blob;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -351,6 +355,7 @@ async function runExport() {
     status.textContent = error.message;
   } finally {
     studio.exporting = false;
+    exportFinished();
     button.disabled = false;
     for (const control of editControls()) control.disabled = false;
     studio.frame = shownFrame;
@@ -418,7 +423,7 @@ async function start() {
   voice = initVoicePanel(studio, { getDb: () => db, setPlaying });
   await loadSaved();
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear saved voices and shots
-  if (db) await voice.load(db, savedClipIds);
+  if (db) await voice.load(db, savedClipIds, { prune: !savedDamaged });
   else document.body.dataset.pruned = 'yes';
   try {
     setBackgrounds(backgrounds);
@@ -433,6 +438,7 @@ async function start() {
   }
   $('scrub').max = String(frameCount(studio.anim));
   wire();
+  voice.enable();
   $('export').disabled = false;
   refresh();
   show(0);

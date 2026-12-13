@@ -22,7 +22,8 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
   studio.voiceBlobs = new Map(); // clipId -> { blob, mime }, for "Save a copy"
   studio.player = createPlayer();
   const status = text => { $('voice-status').textContent = text; };
-  let recorder = null, recordTimer = 0, saveUrl = null;
+  let recorder = null, recordTimer = 0;
+  const copies = new Map(); // clipId -> data: URL for "Save a copy" (no blob: URLs)
 
   async function addLine(blob, mime) {
     if (blob.size > MAX_BYTES) throw new Error('That file is too big (over 20 MB).');
@@ -34,6 +35,8 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
     if (db) await saveClip(db, clip);
     studio.voiceBuffers.set(clip.id, buffer);
     studio.voiceBlobs.set(clip.id, { blob, mime });
+    // An export owns the stage and the edit controls; the line joins the shot once it has finished.
+    while (studio.exporting) await studio.exportDone;
     const castIndex = Math.min(Number($('voice-cast').value) || 0, studio.anim.cast.length - 1);
     let id = null;
     studio.edit(a => { const [next, added] = addVoiceLine(a, { clipId: clip.id, castIndex, start: frameTime(studio.frame, a.fps), duration: buffer.duration, cues }); id = added; return next; });
@@ -92,6 +95,7 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
   $('voice-earlier').addEventListener('click', () => nudge(-NUDGE));
   $('voice-later').addEventListener('click', () => nudge(NUDGE));
 
+  const voiceControls = () => ['record-voice', 'import-voice', 'captions', 'voice-cast', 'voice-text', 'voice-earlier', 'voice-later'].map($);
   const selectedLine = () => (studio.selection?.kind === 'voice' ? (studio.anim.voice || []).find(line => line.id === studio.selection.id) : null);
 
   return {
@@ -109,10 +113,16 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
       if (document.activeElement !== $('voice-text')) $('voice-text').value = line.text || '';
       const copy = studio.voiceBlobs.get(line.clipId);
       const link = $('save-voice');
-      if (saveUrl) URL.revokeObjectURL(saveUrl);
-      saveUrl = copy ? URL.createObjectURL(copy.blob) : null;
-      link.hidden = !copy;
-      if (copy) { link.href = saveUrl; link.download = line.id + '.' + extension(copy.mime); }
+      link.hidden = !copies.has(line.clipId);
+      if (!copy) return;
+      link.download = line.id + '.' + extension(copy.mime);
+      if (copies.has(line.clipId)) { link.href = copies.get(line.clipId); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        copies.set(line.clipId, reader.result);
+        if (studio.selection?.kind === 'voice' && studio.selection.id === line.id) { link.href = reader.result; link.hidden = false; }
+      };
+      reader.readAsDataURL(copy.blob.type ? copy.blob : new Blob([copy.blob], { type: copy.mime }));
     },
     refresh() {
       const select = $('voice-cast'), chosen = select.value;
@@ -125,13 +135,23 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
       if (chosen && Number(chosen) < studio.anim.cast.length) select.value = chosen;
       $('captions').checked = !!studio.anim.captions;
     },
-    controls: () => ['record-voice', 'import-voice', 'captions', 'voice-cast', 'voice-text', 'voice-earlier', 'voice-later'].map($),
-    play: fromT => studio.player.play(studio.anim, studio.voiceBuffers, fromT),
+    controls: () => voiceControls(),
+    play(fromT) {
+      // iPhone Safari mutes Web Audio with the ring/silent switch unless the page asks to play media.
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      studio.player.play(studio.anim, studio.voiceBuffers, fromT);
+    },
     stop: () => { stopRecording(); studio.player.stop(); },
-    mix: () => mixVoice(studio.anim, studio.voiceBuffers).catch(() => null),
+    stopRecording,
+    enable: () => { for (const control of voiceControls()) control.disabled = false; },
+    // { audio, failed }: failed means there were lines to hear but the mix could not be made.
+    async mix() {
+      try { return { audio: await mixVoice(studio.anim, studio.voiceBuffers), failed: false }; }
+      catch { return { audio: null, failed: true }; }
+    },
     // Loads the sounds the shot uses, then forgets recordings no saved shot uses any more.
     // keep: clip ids of a saved shot that couldn't be opened, so its sounds are never deleted.
-    async load(db, keep = []) {
+    async load(db, keep = [], { prune = true } = {}) {
       const ids = new Set((studio.anim.voice || []).map(line => line.clipId));
       for (const id of ids) {
         try {
@@ -141,7 +161,7 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
           studio.voiceBlobs.set(id, { blob: clip.blob, mime: clip.mime });
         } catch { /* shown as (sound missing) */ }
       }
-      await pruneClips(db, new Set([...ids, ...keep])).catch(() => 0);
+      if (prune) await pruneClips(db, new Set([...ids, ...keep])).catch(() => 0);
       document.body.dataset.pruned = 'yes';
     }
   };
