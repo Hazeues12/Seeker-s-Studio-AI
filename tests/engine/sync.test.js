@@ -1,0 +1,27 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { syncToMason, STUDIO_FILES } from '../../scripts/sync-to-mason.mjs';
+
+test('copies the studio into <public>/studio with animate.html as index.html', () => {
+  const pub = mkdtempSync(join(tmpdir(), 'mason-pub-'));
+  const result = syncToMason(pub);
+  assert.ok(existsSync(join(pub, 'studio', 'index.html')));
+  assert.equal(readFileSync(join(pub, 'studio', 'index.html'), 'utf8'), readFileSync(new URL('../../animate.html', import.meta.url), 'utf8'));
+  for (const f of STUDIO_FILES.filter(f => f !== 'animate.html')) assert.ok(existsSync(join(pub, 'studio', f)), f);
+  assert.equal(result.files, STUDIO_FILES.length);
+});
+
+test('removes stale files from a previous sync', () => {
+  const pub = mkdtempSync(join(tmpdir(), 'mason-pub-'));
+  mkdirSync(join(pub, 'studio', 'engine'), { recursive: true });
+  writeFileSync(join(pub, 'studio', 'engine', 'old.js'), 'x');
+  writeFileSync(join(pub, 'keep.txt'), 'mason file');
+  syncToMason(pub);
+  assert.equal(existsSync(join(pub, 'studio', 'engine', 'old.js')), false);
+  assert.equal(readFileSync(join(pub, 'keep.txt'), 'utf8'), 'mason file');
+});
+
+test('refuses a target that is not a Mason public folder argument', () => {
+  assert.throws(() => syncToMason(''), /public folder/);
+});
