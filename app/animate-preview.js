@@ -3,11 +3,12 @@ import { createStage, setBackgrounds } from '../engine/renderer.js';
 import { evaluate, frameCount, frameTime } from '../engine/timeline.js';
 import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
 import { exportMp4 } from '../engine/export.js';
-import { addCastMember, removeCastMember, setSwap, keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
+import { addCastMember, removeCastMember, setSwap, keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx, removeVoiceLine } from '../engine/edit.js';
 import { renderTimeline, FX_LABELS } from './timeline-view.js';
 import { openStore, saveAnimation, loadAnimation, loadRigs } from '../engine/store.js';
 import { rootPart } from '../engine/rig.js';
 import { decodeImages } from '../engine/images.js';
+import { initVoicePanel } from './voice-panel.js';
 
 const $ = id => document.getElementById(id);
 const fmt = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
@@ -44,10 +45,17 @@ function refreshPanel() {
   const panel = $('selection'), sel = studio.selection;
   const key = selectedKey();
   const clip = sel?.kind === 'fx' ? (studio.anim.fx || []).find(c => c.id === sel.id) : null;
-  if (!key && !clip) { studio.selection = null; panel.hidden = true; return; }
+  const line = voice?.selectedLine() ?? null;
+  voice?.showSelection(line);
+  if (!key && !clip && !line) { studio.selection = null; panel.hidden = true; return; }
   panel.hidden = false;
   $('ease').hidden = !key;
-  if (key) {
+  if (line) {
+    renderSwapPickers(null);
+    const speaker = studio.rigs[studio.anim.cast[line.castIndex]?.rigId]?.name ?? 'Voice';
+    $('selection-label').textContent = 'Voice · ' + speaker + ' · ' + line.start.toFixed(2) + ' s';
+    $('delete-selection').disabled = false;
+  } else if (key) {
     const owner = sel.track === 'camera' ? 'Camera' : studio.rigs[studio.anim.cast[sel.track.cast].rigId]?.name;
     $('selection-label').textContent = owner + ' key · ' + key.key.t.toFixed(2) + ' s';
     $('ease').value = key.key.ease in EASE_NAMES ? key.key.ease : 'easeInOut';
@@ -128,6 +136,7 @@ function syncStage() {
 function refresh() {
   renderTimeline($('timeline'), studio.anim, {
     frame: studio.frame, selection: studio.selection, rigs: studio.rigs,
+    voiceLabel: line => voice.label(line), voiceMissing: line => voice.missing(line),
     onSelect: selection => {
       studio.selection = selection;
       setPlaying(false);
@@ -138,6 +147,7 @@ function refresh() {
   });
   refreshPanel();
   renderCast();
+  voice.refresh();
   $('undo').disabled = !studio.undoStack.length;
   syncStage();
   show(studio.frame);
@@ -235,8 +245,9 @@ function tick(now) {
   rafId = 0;
   if (!studio.playing) return;
   const total = frameCount(studio.anim);
-  const frame = startFrame + Math.floor(((now - startWall) / 1000) * studio.anim.fps);
-  show(total ? frame % (total + 1) : 0);
+  let frame = startFrame + Math.floor(((now - startWall) / 1000) * studio.anim.fps);
+  if (frame > total) { startWall = now; startFrame = 0; frame = 0; voice.play(0); } // loop, sound included
+  show(frame);
   rafId = requestAnimationFrame(tick);
 }
 
@@ -246,14 +257,19 @@ export function setPlaying(on) {
   studio.playing = on;
   $('play').textContent = on ? '❚❚' : '▶';
   $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
-  if (on) { startWall = performance.now(); startFrame = studio.frame >= frameCount(studio.anim) ? 0 : studio.frame; rafId = requestAnimationFrame(tick); }
+  if (on) {
+    startWall = performance.now(); startFrame = studio.frame >= frameCount(studio.anim) ? 0 : studio.frame;
+    voice.play(frameTime(startFrame, studio.anim.fps));
+    rafId = requestAnimationFrame(tick);
+  } else studio.player?.stop();
 }
 studio.show = show;
 studio.setPlaying = setPlaying;
 studio.refresh = refresh;
 
 // ---- autosave (this browser only) ----
-let db = null, saveTimer = 0;
+let db = null, saveTimer = 0, savedClipIds = [];
+let voice = null;
 async function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = 0;
@@ -274,7 +290,7 @@ function scheduleSave() {
 studio.onChange = scheduleSave;
 // Leaving or hiding the page (reload, app switch on iPhone) saves a pending edit right away.
 const flush = () => { if (saveTimer) saveNow(); };
-addEventListener('pagehide', flush);
+addEventListener('pagehide', () => { flush(); voice?.stop(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
 // A saved shot is only used if this version can draw every frame of it.
@@ -292,6 +308,7 @@ async function loadSaved() {
     db = await Promise.race([openStore(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), OPEN_TIMEOUT_MS))]);
     for (const rig of await loadRigs(db)) studio.rigs[rig.id] = rig;
     const saved = await loadAnimation(db, starterShot.id);
+    savedClipIds = Array.isArray(saved?.voice) ? saved.voice.map(line => line?.clipId).filter(Boolean) : [];
     // A character deleted on the Characters page keeps its place in the shot as a stand-in, never losing the shot.
     const missing = saved ? [...new Set(saved.cast.map(member => member.rigId).filter(id => !studio.rigs[id]))] : [];
     for (const id of missing) studio.rigs[id] = { ...structuredClone(starterRig), id, name: 'Deleted character', standIn: true };
@@ -308,7 +325,7 @@ async function loadSaved() {
 }
 
 // ---- export ----
-const editControls = () => [$('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), $('add-cast'), $('add-cast-button'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button, [data-remove-cast], [data-swap]')];
+const editControls = () => [...voice.controls(), $('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), $('add-cast'), $('add-cast-button'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button, [data-remove-cast], [data-swap]')];
 let downloadUrl = null;
 async function runExport() {
   const button = $('export'), status = $('export-status'), link = $('download');
@@ -320,14 +337,16 @@ async function runExport() {
   link.hidden = true;
   status.textContent = 'Rendering 0%…';
   try {
-    const blob = await exportMp4(studio.stage, studio.anim, { onProgress: p => { status.textContent = 'Rendering ' + p + '%…'; } });
+    let silent = false;
+    const audio = await voice.mix();
+    const blob = await exportMp4(studio.stage, studio.anim, { audio, onSilent: () => { silent = true; }, onProgress: p => { status.textContent = 'Rendering ' + p + '%…'; } });
     studio.lastExport = blob;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(blob);
     link.href = downloadUrl;
     link.download = 'seeker-' + studio.anim.id + '.mp4';
     link.hidden = false;
-    status.textContent = 'Done — ' + studio.anim.duration.toFixed(1) + ' s MP4 ready.';
+    status.textContent = 'Done — ' + studio.anim.duration.toFixed(1) + ' s MP4 ready.' + (silent ? " This browser can't add the sound; the video is silent." : '');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -353,7 +372,7 @@ function wire() {
     const sel = studio.selection, key = selectedKey();
     if (!sel || (sel.kind === 'key' && !key)) return;
     studio.selection = null;
-    studio.edit(a => (sel.kind === 'key' ? deleteKey(a, sel.track, key.index) : removeFx(a, sel.id)));
+    studio.edit(a => (sel.kind === 'key' ? deleteKey(a, sel.track, key.index) : sel.kind === 'voice' ? removeVoiceLine(a, sel.id) : removeFx(a, sel.id)));
     refresh();
   });
   for (const button of document.querySelectorAll('[data-camera]')) {
@@ -396,7 +415,11 @@ function wire() {
 }
 
 async function start() {
+  voice = initVoicePanel(studio, { getDb: () => db, setPlaying });
   await loadSaved();
+  navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear saved voices and shots
+  if (db) await voice.load(db, savedClipIds);
+  else document.body.dataset.pruned = 'yes';
   try {
     setBackgrounds(backgrounds);
     studio.stage = await createStage($('stage'), { width: studio.anim.width, height: studio.anim.height });

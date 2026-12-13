@@ -46,3 +46,16 @@ select { min-height: 44px; border-radius: 12px; border: 1px solid #2e3354; backg
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .swap-pickers { display: contents; }
 .swap-picker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+
+/* Voices */
+.voice-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.voice-tools[hidden] { display: none; }
+.voice-tools input[type=text] { min-height: 44px; min-width: 12ch; }
+.file-button { position: relative; min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 22px; border: 1px solid #2e3354; background: var(--panel); color: var(--text); cursor: pointer; }
+.file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); }
+.clip.voice { background: #23465a; }
+.clip.voice.missing { background: #4a2f2f; }
+#voice-status:empty { display: none; }

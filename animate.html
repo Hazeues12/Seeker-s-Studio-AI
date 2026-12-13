@@ -36,6 +36,12 @@
         <option value="snap">Snap</option>
       </select>
       <span id="swap-pickers" class="swap-pickers"></span>
+      <span id="voice-tools" class="voice-tools" hidden>
+        <input type="text" id="voice-text" maxlength="200" placeholder="Caption text" aria-label="Caption text for this line" />
+        <button type="button" id="voice-earlier" aria-label="Move line earlier">◀ ¼ s</button>
+        <button type="button" id="voice-later" aria-label="Move line later">¼ s ▶</button>
+        <a id="save-voice" class="download">Save a copy</a>
+      </span>
       <button type="button" id="delete-selection">Delete</button>
     </div>
   </div>
@@ -48,6 +54,16 @@
       <select id="add-cast" aria-label="Character to add"></select>
       <button type="button" id="add-cast-button">Add to shot</button>
     </div>
+  </section>
+  <section class="tools" aria-label="Voices">
+    <h2>Voices</h2>
+    <div class="row">
+      <select id="voice-cast" aria-label="Who speaks"></select>
+      <button type="button" id="record-voice">● Record</button>
+      <label class="file-button">Import sound<input type="file" id="import-voice" accept="audio/*" /></label>
+      <label class="check"><input type="checkbox" id="captions" /> Show captions</label>
+    </div>
+    <p id="voice-status" class="status" role="status" aria-live="polite"></p>
   </section>
   <section class="tools" aria-label="Camera">
     <h2>Camera</h2>

@@ -5,10 +5,13 @@ import { serve } from './serve.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 
-export async function openStudio({ init, path = '/animate.html' } = {}) {
+// media: a fake microphone that is always allowed (Chromium's test device plays a beep).
+export async function openStudio({ init, path = '/animate.html', media = false } = {}) {
   const server = await serve(root);
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const browser = await chromium.launch(media ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } : {});
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  if (media) await context.grantPermissions(['microphone'], { origin: server.url });
+  const page = await context.newPage();
   const problems = [];
   page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));

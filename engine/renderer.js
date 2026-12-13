@@ -1,7 +1,7 @@
 // Seeker Studio animation engine: PixiJS stage.
 // draw(state) renders synchronously, so the exporter can capture the canvas right after.
 import { partOrder, validateRig } from './rig.js';
-import { resolveShapes, usesEyeScale } from './swaps.js';
+import { resolveShapes, usesEyeScale, mouthParts, MOUTH_OPEN } from './swaps.js';
 
 // PixiJS is loaded as classic scripts (vendor/pixi.min.js + pixi-unsafe-eval.min.js) so it runs under
 // the MasonAI website's no-eval security policy; read it lazily from the global.
@@ -110,7 +110,7 @@ function buildCharacter(rig, castIndex, textureFor) {
     (part.parent == null ? root : nodes.get(part.parent).node).addChild(node);
     nodes.set(part.id, { node, rest: part.rest.rotation ?? 0, shapes });
   }
-  return { root, nodes, eyeParts, rig, eyeScale: usesEyeScale(rig) };
+  return { root, nodes, eyeParts, rig, eyeScale: usesEyeScale(rig), mouths: mouthParts(rig).map(id => nodes.get(id).shapes) };
 }
 
 // Anime speed lines: thin wedges converging on the centre, their inner ends flickering with phase.
@@ -143,7 +143,16 @@ export async function createStage(host, { width, height }) {
   const flash = new (pixi().Graphics)().rect(0, 0, width, height).fill(0xffffff);
   speedLines.eventMode = flash.eventMode = 'none';
   flash.alpha = 0;
-  app.stage.addChild(world, speedLines, flash);
+  // Burned-in caption: white text with a dark outline, centred near the bottom.
+  const caption = new (pixi().Text)({ text: '', style: {
+    fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: Math.round(height * 0.045), fontWeight: '700', fill: 0xffffff,
+    stroke: { color: 0x10121f, width: Math.max(3, Math.round(height * 0.007)), join: 'round' }, align: 'center',
+    wordWrap: true, wordWrapWidth: width * 0.8
+  } });
+  caption.anchor.set(0.5, 1);
+  caption.position.set(width / 2, height * 0.94);
+  caption.eventMode = 'none';
+  app.stage.addChild(world, speedLines, flash, caption);
   let characters = [], roofs = null;
   // One texture per decoded picture, reused across reloads; dropped when its picture is no longer used.
   const textures = new Map();
@@ -215,6 +224,8 @@ export async function createStage(host, { width, height }) {
           const key = shown.get(id) ?? 'base';
           for (const [k, object] of shapes) object.visible = k === key;
         }
+        const open = MOUTH_OPEN[pose.talk] ?? 1;
+        for (const shapes of character.mouths) for (const object of shapes.values()) object.scale.y = open;
         for (const { shape, glow } of character.eyeParts) {
           if (character.eyeScale) shape.scale.y = 1 - 0.9 * (pose.blink || 0);
           glow.alpha = fx.eyeGlow || 0;
@@ -224,6 +235,8 @@ export async function createStage(host, { width, height }) {
       drawSpeedLines(speedLines, fx.speedLines, width, height);
       flash.alpha = 0.85 * (fx.flash || 0);
       flash.tint = fx.flashColor ?? 0xffffff;
+      caption.visible = !!state.caption;
+      if (state.caption && caption.text !== state.caption) caption.text = state.caption;
       render();
     },
     onPointer(fn) { handler = fn; },
