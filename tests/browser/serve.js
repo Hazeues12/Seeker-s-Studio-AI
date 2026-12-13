@@ -14,8 +14,10 @@ export function serve(rootDir) {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '');
     if (path.startsWith('..')) { res.writeHead(403); return res.end(); }
     try {
-      const body = await readFile(join(rootDir, path || 'index.html'));
-      const type = types[extname(path)] || 'application/octet-stream';
+      // Like Cloudflare static assets: a folder path serves its index.html.
+      const file = !path || /[\\/]$/.test(path) ? join(path, 'index.html') : path;
+      const body = await readFile(join(rootDir, file));
+      const type = types[extname(file)] || 'application/octet-stream';
       const headers = { 'content-type': type, 'x-content-type-options': 'nosniff' };
       if (type.startsWith('text/html')) headers['content-security-policy'] = MASON_CSP;
       res.writeHead(200, headers); res.end(body);
