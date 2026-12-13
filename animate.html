@@ -23,6 +23,40 @@
     <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Timeline position" />
     <span id="time" class="time">0:00.0 / 0:00.0</span>
   </div>
+  <div class="edit-bar">
+    <button type="button" id="undo" disabled>↶ Undo</button>
+    <div id="selection" class="selection" hidden>
+      <span id="selection-label" class="selection-label"></span>
+      <select id="ease" aria-label="Easing into this keyframe">
+        <option value="easeInOut">Smooth</option>
+        <option value="linear">Linear</option>
+        <option value="snap">Snap</option>
+      </select>
+      <button type="button" id="delete-selection">Delete</button>
+    </div>
+  </div>
+  <p class="hint">Drag a body part to pose it at the playhead. Drag the body to move.</p>
+  <div id="timeline" class="timeline" aria-label="Timeline"></div>
+  <section class="tools" aria-label="Camera">
+    <h2>Camera</h2>
+    <div class="tool-row">
+      <button type="button" data-camera="hold">Hold</button>
+      <button type="button" data-camera="pushIn">Push in</button>
+      <button type="button" data-camera="pullBack">Pull back</button>
+      <button type="button" data-camera="panLeft">Pan ←</button>
+      <button type="button" data-camera="panRight">Pan →</button>
+      <button type="button" data-fx="shake">Shake</button>
+    </div>
+  </section>
+  <section class="tools" aria-label="Effects">
+    <h2>Effects</h2>
+    <div class="tool-row">
+      <button type="button" data-fx="speedLines">Speed lines</button>
+      <button type="button" data-fx="impactFlash">Impact flash</button>
+      <button type="button" data-fx="eyeGlow">Eye glow</button>
+      <button type="button" data-fx="bgScroll">Background run</button>
+    </div>
+  </section>
   <div class="actions">
     <button type="button" id="export" class="primary" disabled>Export MP4</button>
     <span id="export-status" class="status" role="status" aria-live="polite"></span>

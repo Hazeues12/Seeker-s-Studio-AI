@@ -53,7 +53,7 @@ test('tap targets are at least 44px', async () => {
   const s = await openStudio();
   try {
     await waitReady(s.page);
-    const heights = await s.page.$$eval('button', bs => bs.map(b => b.getBoundingClientRect().height));
+    const heights = await s.page.$$eval('button', bs => bs.filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height));
     assert.ok(heights.length >= 2);
     for (const h of heights) assert.ok(h >= 44, 'button height ' + h);
   } finally { await s.close(); }

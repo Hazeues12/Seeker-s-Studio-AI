@@ -1,13 +1,20 @@
-// Milestone 1 preview page: play and scrub the starter shot.
+// Animate page: play, scrub, pose by dragging, timeline, camera and effects, undo, export.
 import { createStage, setBackgrounds } from '../engine/renderer.js';
 import { evaluate, frameCount, frameTime } from '../engine/timeline.js';
 import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
 import { exportMp4 } from '../engine/export.js';
+import { setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
+import { renderTimeline, FX_LABELS } from './timeline-view.js';
 
 const $ = id => document.getElementById(id);
 const fmt = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
+const UNDO_LIMIT = 100;
+const EASE_NAMES = { easeInOut: 'Smooth', linear: 'Linear', snap: 'Snap' };
 
-export const studio = { stage: null, anim: starterShot, rigs: { [starterRig.id]: starterRig }, frame: 0, playing: false };
+export const studio = {
+  stage: null, anim: starterShot, rigs: { [starterRig.id]: starterRig },
+  frame: 0, playing: false, selection: null, undoStack: []
+};
 globalThis.seekerAnimate = studio;
 
 function show(frame) {
@@ -17,8 +24,125 @@ function show(frame) {
   stage.draw(evaluate(anim, t));
   $('scrub').value = String(studio.frame);
   $('time').textContent = fmt(t) + ' / ' + fmt(anim.duration);
+  const playhead = document.querySelector('#timeline .playhead');
+  if (playhead) playhead.style.left = 'calc(98px + (100% - 128px) * ' + (t / anim.duration) + ')';
 }
 
+// ---- selection panel and timeline ----
+function selectedKey() {
+  const sel = studio.selection;
+  if (sel?.kind !== 'key') return null;
+  const keys = sel.track === 'camera' ? studio.anim.camera : studio.anim.cast[sel.track.cast]?.keys;
+  return keys?.[sel.index] ? { key: keys[sel.index], keys } : null;
+}
+
+function refreshPanel() {
+  const panel = $('selection'), sel = studio.selection;
+  const key = selectedKey();
+  const clip = sel?.kind === 'fx' ? (studio.anim.fx || []).find(c => c.id === sel.id) : null;
+  if (!key && !clip) { studio.selection = null; panel.hidden = true; return; }
+  panel.hidden = false;
+  $('ease').hidden = !key;
+  if (key) {
+    const owner = sel.track === 'camera' ? 'Camera' : studio.rigs[studio.anim.cast[sel.track.cast].rigId]?.name;
+    $('selection-label').textContent = owner + ' key · ' + key.key.t.toFixed(2) + ' s';
+    $('ease').value = key.key.ease in EASE_NAMES ? key.key.ease : 'easeInOut';
+    $('delete-selection').disabled = key.keys.length <= 1;
+  } else {
+    $('selection-label').textContent = FX_LABELS[clip.type] + ' · ' + clip.start.toFixed(2) + '–' + clip.end.toFixed(2) + ' s';
+    $('delete-selection').disabled = false;
+  }
+}
+
+function refresh() {
+  renderTimeline($('timeline'), studio.anim, {
+    frame: studio.frame, selection: studio.selection, rigs: studio.rigs,
+    onSelect: selection => {
+      studio.selection = selection;
+      setPlaying(false);
+      const key = selectedKey();
+      if (key) studio.frame = Math.round(key.key.t * studio.anim.fps);
+      refresh();
+    }
+  });
+  refreshPanel();
+  $('undo').disabled = !studio.undoStack.length;
+  show(studio.frame);
+}
+
+// ---- editing and undo ----
+function pushUndo(anim) {
+  studio.undoStack.push(anim);
+  if (studio.undoStack.length > UNDO_LIMIT) studio.undoStack.shift();
+}
+
+function changed() {
+  refresh();
+  studio.onChange?.(studio.anim);
+}
+
+studio.edit = fn => {
+  const next = fn(studio.anim);
+  if (next === studio.anim) return;
+  pushUndo(studio.anim);
+  studio.anim = next;
+  changed();
+};
+
+studio.undo = () => {
+  if (!studio.undoStack.length) return;
+  studio.anim = studio.undoStack.pop();
+  changed();
+};
+
+// ---- dragging on the stage ----
+let drag = null;
+const degrees = rad => (rad * 180) / Math.PI;
+
+function onPointer(e) {
+  if (studio.exporting) return;
+  if (e.phase === 'down') {
+    if (e.partId == null) return;
+    setPlaying(false);
+    const t = frameTime(studio.frame, studio.anim.fps);
+    const pose = evaluate(studio.anim, t).cast[e.castIndex];
+    const pivot = studio.stage.pivotOnStage(e.castIndex, e.partId);
+    drag = {
+      ...e, t, base: studio.anim, moved: false, flip: pose.flip,
+      startRotation: pose.parts[e.partId] ?? 0, startPos: { x: pose.x, y: pose.y },
+      startWorld: studio.stage.toWorld(e.x, e.y), pivot,
+      lastAngle: Math.atan2(e.y - pivot.y, e.x - pivot.x), turned: 0
+    };
+    return;
+  }
+  if (!drag) return;
+  if (e.phase === 'move') {
+    if (!drag.moved) { pushUndo(drag.base); drag.moved = true; }
+    if (drag.partId === 'torso') {
+      const w = studio.stage.toWorld(e.x, e.y);
+      studio.anim = setPosition(drag.base, drag.castIndex, drag.startPos.x + w.x - drag.startWorld.x, drag.startPos.y + w.y - drag.startWorld.y, drag.t);
+    } else {
+      // Accumulate small angle steps so dragging past ±180° keeps turning smoothly.
+      const angle = Math.atan2(e.y - drag.pivot.y, e.x - drag.pivot.x);
+      let step = angle - drag.lastAngle;
+      if (step > Math.PI) step -= 2 * Math.PI;
+      if (step < -Math.PI) step += 2 * Math.PI;
+      drag.turned += step;
+      drag.lastAngle = angle;
+      const turn = degrees(drag.turned) * (drag.flip ? -1 : 1);
+      studio.anim = setPartRotation(drag.base, drag.castIndex, drag.partId, drag.startRotation + turn, drag.t);
+    }
+    show(studio.frame);
+    return;
+  }
+  if (e.phase === 'up') {
+    const moved = drag.moved;
+    drag = null;
+    if (moved) changed();
+  }
+}
+
+// ---- playback ----
 let startWall = 0, startFrame = 0, rafId = 0;
 function tick(now) {
   rafId = 0;
@@ -39,14 +163,18 @@ export function setPlaying(on) {
 }
 studio.show = show;
 studio.setPlaying = setPlaying;
+studio.refresh = refresh;
 
+// ---- export ----
+const editControls = () => [$('play'), $('scrub'), $('undo'), $('ease'), $('delete-selection'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button')];
 let downloadUrl = null;
 async function runExport() {
   const button = $('export'), status = $('export-status'), link = $('download');
   const shownFrame = studio.frame;
   setPlaying(false);
   studio.exporting = true;
-  button.disabled = $('play').disabled = $('scrub').disabled = true;
+  button.disabled = true;
+  for (const control of editControls()) control.disabled = true;
   link.hidden = true;
   status.textContent = 'Rendering 0%…';
   try {
@@ -62,9 +190,43 @@ async function runExport() {
     status.textContent = error.message;
   } finally {
     studio.exporting = false;
-    show(shownFrame);
-    button.disabled = $('play').disabled = $('scrub').disabled = false;
+    button.disabled = false;
+    for (const control of editControls()) control.disabled = false;
+    studio.frame = shownFrame;
+    refresh();
   }
+}
+
+// ---- wiring ----
+function wire() {
+  $('scrub').addEventListener('input', () => { setPlaying(false); show(Number($('scrub').value)); });
+  $('play').addEventListener('click', () => setPlaying(!studio.playing));
+  $('export').addEventListener('click', runExport);
+  $('undo').addEventListener('click', () => studio.undo());
+  $('ease').addEventListener('change', () => {
+    const sel = studio.selection;
+    if (sel?.kind === 'key') studio.edit(a => setKeyEase(a, sel.track, sel.index, $('ease').value));
+  });
+  $('delete-selection').addEventListener('click', () => {
+    const sel = studio.selection;
+    if (!sel) return;
+    studio.selection = null;
+    studio.edit(a => (sel.kind === 'key' ? deleteKey(a, sel.track, sel.index) : removeFx(a, sel.id)));
+    refresh();
+  });
+  for (const button of document.querySelectorAll('[data-camera]')) {
+    button.addEventListener('click', () => { setPlaying(false); studio.edit(a => applyCameraPreset(a, button.dataset.camera)); });
+  }
+  for (const button of document.querySelectorAll('[data-fx]')) {
+    button.addEventListener('click', () => {
+      setPlaying(false);
+      studio.edit(a => addFx(a, button.dataset.fx, frameTime(studio.frame, a.fps)));
+      const added = studio.anim.fx.at(-1);
+      studio.selection = { kind: 'fx', id: added.id };
+      refresh();
+    });
+  }
+  studio.stage.onPointer(onPointer);
 }
 
 async function start() {
@@ -73,17 +235,16 @@ async function start() {
     studio.stage = await createStage($('stage'), { width: studio.anim.width, height: studio.anim.height });
     studio.stage.load(studio.anim, studio.rigs);
   } catch (error) {
-    console.warn("stage start failed:", error && (error.stack || error.message));
+    console.warn('stage start failed:', error && (error.stack || error.message));
     $('stage-error').textContent = "This browser couldn't start the animation stage.";
     $('stage-error').hidden = false;
     document.body.dataset.stage = 'error';
     return;
   }
   $('scrub').max = String(frameCount(studio.anim));
-  $('scrub').addEventListener('input', () => { setPlaying(false); show(Number($('scrub').value)); });
-  $('play').addEventListener('click', () => setPlaying(!studio.playing));
-  $('export').addEventListener('click', runExport);
+  wire();
   $('export').disabled = false;
+  refresh();
   show(0);
   document.body.dataset.stage = 'ready';
   document.dispatchEvent(new CustomEvent('stage-ready'));

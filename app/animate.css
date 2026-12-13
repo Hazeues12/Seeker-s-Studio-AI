@@ -20,3 +20,20 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: .5; cursor: default; }
 .download[hidden] { display: none; }
 .status { color: var(--muted); }
+.edit-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 52px; }
+.selection { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.selection[hidden] { display: none; }
+.selection-label { color: var(--muted); }
+select { min-height: 44px; min-width: 44px; border-radius: 22px; border: 1px solid #2e3354; background: var(--panel); color: var(--text); font: inherit; padding: 0 14px; }
+.hint { margin: 0; color: var(--muted); font-size: .9rem; }
+.timeline { position: relative; display: grid; gap: 4px; background: var(--panel); border-radius: 12px; padding: 8px 8px 8px 0; overflow: hidden; }
+.track { display: grid; grid-template-columns: 76px 1fr; align-items: center; min-height: 46px; }
+.track-label { padding-left: 10px; color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane { position: relative; height: 44px; margin: 0 22px; border-bottom: 1px solid #262b45; }
+.key { position: absolute; top: 0; width: 44px; height: 44px; min-width: 44px; padding: 0; transform: translateX(-50%); border: 0; background: transparent; color: #8f9cff; font-size: 1rem; border-radius: 50%; }
+.key.selected { color: var(--accent); background: rgba(255, 126, 182, .15); }
+.clip { position: absolute; top: 4px; height: 44px; min-height: 44px; min-width: 44px; padding: 0 8px; border-radius: 10px; font-size: .75rem; background: #2a2f52; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; text-align: left; }
+.clip.selected { border-color: var(--accent); background: #4a2a48; }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.tools h2 { margin: 0 0 6px; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.tool-row { display: flex; flex-wrap: wrap; gap: 8px; }
