@@ -18,3 +18,11 @@ test('destination ease is used', () => assert.equal(evaluate(anim([key(0,0,0), k
 test('camera interpolates', () => { const a = anim([key(0,0,0)]); a.camera.push({ t:4, ease:'linear', x:640, y:360, zoom:2 }); assert.equal(evaluate(a,2).camera.zoom,1.5); });
 test('does not mutate input', () => { const a = anim([key(2,100,0), key(0,0,0)]); const before = JSON.stringify(a); evaluate(a,1); assert.equal(JSON.stringify(a),before); });
 test('frames', () => { assert.equal(frameCount({ duration:6, fps:24 }),144); assert.equal(frameTime(12,24),0.5); });
+const swapKey = (t, swaps) => ({ t, ease: 'linear', pose: { x: 0, y: 0, scale: 1, flip: false, parts: {}, ...(swaps ? { swaps } : {}) } });
+test('evaluate steps swaps and merges them across keys', () => {
+  const a = anim([swapKey(1, { mouth: 'A' }), swapKey(2, { eyes: 'half' }), swapKey(3, { mouth: 'E' })]);
+  assert.deepEqual(evaluate(a, 0).cast[0].swaps, { mouth: 'A' });
+  assert.deepEqual(evaluate(a, 2.5).cast[0].swaps, { mouth: 'A', eyes: 'half' });
+  assert.deepEqual(evaluate(a, 3).cast[0].swaps, { mouth: 'E', eyes: 'half' });
+  assert.deepEqual(evaluate(anim([key(0, 0, 0)]), 1).cast[0].swaps, {});
+});

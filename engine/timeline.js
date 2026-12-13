@@ -46,6 +46,19 @@ function blendPose(a, b, k, u) {
   };
 }
 
+// Swaps step (no in-betweens): for each set, the latest key at or before t that names it.
+// Before the first key the first key's swaps hold, like its pose.
+function swapsAt(keys, t) {
+  const sorted = byTime(keys);
+  const until = Math.max(t, sorted[0]?.t ?? t);
+  const swaps = {};
+  for (const key of sorted) {
+    if (key.t > until + 1e-9) break;
+    Object.assign(swaps, key.pose?.swaps);
+  }
+  return swaps;
+}
+
 export function evaluate(anim, t) {
   const cam = segment(anim.camera || [], t);
   const camera = cam
@@ -57,11 +70,11 @@ export function evaluate(anim, t) {
   const cast = (anim.cast || []).map((member, index) => {
     const blink = member.blink === false ? 0 : blinkAmount(member.rigId, index, t);
     const seg = segment(member.keys || [], t);
-    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {}, blink };
+    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {}, blink, swaps: {} };
     const [a, b, k] = seg;
     // Raw (uneased) progress decides discrete values like flip.
     const raw = a === b ? 0 : (t - a.t) / (b.t - a.t);
-    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw), blink };
+    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw), blink, swaps: swapsAt(member.keys, t) };
   });
   return { camera, cast, fx: evaluateFx(anim, t) };
 }
