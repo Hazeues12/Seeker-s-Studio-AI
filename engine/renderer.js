@@ -12,7 +12,8 @@ function shapeGraphic(shape, pivot) {
   else if (shape.radius) g.roundRect(0, 0, shape.w, shape.h, shape.radius);
   else g.rect(0, 0, shape.w, shape.h);
   g.fill(shape.fill);
-  g.position.set(-pivot.x, -pivot.y);
+  // Pivot (not an offset position) so scaling, e.g. blinking, happens around the pivot.
+  g.pivot.set(pivot.x, pivot.y);
   g.zIndex = 0;
   return g;
 }
@@ -22,7 +23,7 @@ const mix = (a, b, k) => {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 };
 
-function backgroundGraphic(bg, width, height) {
+function skyGraphic(bg, width, height) {
   const g = new (pixi().Graphics)();
   const pad = 400, bands = 32, top = -pad, h = height + pad * 2;
   for (let i = 0; i < bands; i++) {
@@ -32,25 +33,76 @@ function backgroundGraphic(bg, width, height) {
     g.circle(bg.moon.x, bg.moon.y, bg.moon.r * 1.5).fill({ color: bg.moon.fill, alpha: 0.12 });
     g.circle(bg.moon.x, bg.moon.y, bg.moon.r).fill(bg.moon.fill);
   }
-  for (const r of bg.rooftops || []) g.rect(r.x, r.y, r.w, r.h).fill(r.fill);
   return g;
 }
 
-function buildCharacter(rig) {
+// Rooftops tile horizontally so "background run" can scroll them forever.
+function rooftopLayer(bg) {
+  const roofs = bg.rooftops || [];
+  const layer = new (pixi().Container)();
+  if (!roofs.length) return { layer, tile: 0 };
+  const left = Math.min(...roofs.map(r => r.x)), right = Math.max(...roofs.map(r => r.x + r.w));
+  const tile = right - left;
+  for (const copy of [-1, 0, 1, 2]) {
+    const g = new (pixi().Graphics)();
+    for (const r of roofs) g.rect(r.x + copy * tile, r.y, r.w, r.h).fill(r.fill);
+    layer.addChild(g);
+  }
+  return { layer, tile };
+}
+
+function buildCharacter(rig, castIndex) {
   validateRig(rig);
   const root = new (pixi().Container)();
   root.sortableChildren = true;
   const nodes = new Map();
+  const eyes = new Set(rig.eyes || []);
+  const eyeParts = [];
   for (const part of partOrder(rig)) {
     const node = new (pixi().Container)();
     node.sortableChildren = true;
     node.zIndex = part.z ?? 0;
     node.position.set(part.rest.x, part.rest.y);
-    node.addChild(shapeGraphic(part.shape, part.pivot));
+    const shape = shapeGraphic(part.shape, part.pivot);
+    shape.eventMode = 'static';
+    shape.cursor = 'grab';
+    shape.seekerPart = { castIndex, partId: part.id };
+    node.addChild(shape);
+    if (eyes.has(part.id)) {
+      const glow = new (pixi().Graphics)();
+      const r = Math.max(part.shape.w, part.shape.h) * 0.85;
+      glow.circle(0, 0, r).fill({ color: 0xffffff, alpha: 0.35 });
+      glow.circle(0, 0, r * 0.6).fill({ color: 0xffffff, alpha: 0.5 });
+      glow.zIndex = 1;
+      glow.alpha = 0;
+      glow.eventMode = 'none';
+      node.addChild(glow);
+      eyeParts.push({ shape, glow });
+    }
     (part.parent == null ? root : nodes.get(part.parent).node).addChild(node);
     nodes.set(part.id, { node, rest: part.rest.rotation ?? 0 });
   }
-  return { root, nodes };
+  return { root, nodes, eyeParts };
+}
+
+// Anime speed lines: thin wedges converging on the centre, their inner ends flickering with phase.
+function drawSpeedLines(g, lines, width, height) {
+  g.clear();
+  if (!lines || lines.alpha <= 0) return;
+  const cx = width / 2, cy = height / 2, outer = Math.hypot(width, height) / 2 + 40;
+  const rot = (lines.angle || 0) * Math.PI / 180;
+  for (let i = 0; i < lines.count; i++) {
+    const seed = Math.sin(i * 12.9898) * 43758.5453;
+    const jitter = (seed - Math.floor(seed)) - 0.5;
+    const a = rot + (2 * Math.PI * (i + jitter * 0.6)) / lines.count;
+    const inner = outer * (0.42 + 0.12 * Math.sin(lines.phase * 23 + i * 1.7));
+    const spread = 0.012 + 0.008 * Math.abs(jitter);
+    g.poly([
+      cx + Math.cos(a) * inner, cy + Math.sin(a) * inner,
+      cx + Math.cos(a - spread) * outer, cy + Math.sin(a - spread) * outer,
+      cx + Math.cos(a + spread) * outer, cy + Math.sin(a + spread) * outer
+    ]).fill({ color: lines.color, alpha: 0.85 * lines.alpha });
+  }
 }
 
 export async function createStage(host, { width, height }) {
@@ -59,35 +111,83 @@ export async function createStage(host, { width, height }) {
   app.ticker.stop();
   host.appendChild(app.canvas);
   const world = new (pixi().Container)();
-  app.stage.addChild(world);
-  let characters = [];
+  const speedLines = new (pixi().Graphics)();
+  const flash = new (pixi().Graphics)().rect(0, 0, width, height).fill(0xffffff);
+  speedLines.eventMode = flash.eventMode = 'none';
+  flash.alpha = 0;
+  app.stage.addChild(world, speedLines, flash);
+  let characters = [], roofs = null;
+
+  // Pointer input: one handler gets down/move/up in stage pixels; the part is chosen on "down".
+  app.stage.eventMode = 'static';
+  app.stage.hitArea = app.screen;
+  let handler = null, held = null;
+  const emit = (phase, e, part) => handler?.({ phase, castIndex: part?.castIndex ?? null, partId: part?.partId ?? null, x: e.global.x, y: e.global.y });
+  app.stage.on('pointerdown', e => {
+    let target = e.target;
+    while (target && !target.seekerPart) target = target.parent;
+    held = target?.seekerPart ?? { castIndex: null, partId: null };
+    emit('down', e, held);
+  });
+  app.stage.on('globalpointermove', e => { if (held) emit('move', e, held); });
+  const release = e => { if (held) { const part = held; held = null; emit('up', e, part); } };
+  app.stage.on('pointerup', release);
+  app.stage.on('pointerupoutside', release);
+
+  const render = () => app.renderer.render(app.stage);
 
   return {
     canvas: app.canvas,
     load(anim, rigsById) {
       world.removeChildren().forEach(child => child.destroy({ children: true }));
+      roofs = null;
       const bg = anim.background && backgrounds(anim.background);
-      if (bg) world.addChild(backgroundGraphic(bg, width, height));
-      characters = anim.cast.map(member => {
+      if (bg) {
+        world.addChild(skyGraphic(bg, width, height));
+        roofs = rooftopLayer(bg);
+        world.addChild(roofs.layer);
+      }
+      characters = anim.cast.map((member, castIndex) => {
         const rig = rigsById[member.rigId];
         if (!rig) throw new Error('Missing rig: ' + member.rigId);
-        const character = buildCharacter(rig);
+        const character = buildCharacter(rig, castIndex);
         world.addChild(character.root);
         return character;
       });
     },
     draw(state) {
       const { camera } = state;
+      const fx = state.fx || {};
       world.scale.set(camera.zoom);
       world.position.set(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+      if (roofs?.tile) roofs.layer.x = -(((fx.bgOffset || 0) % roofs.tile) + roofs.tile) % roofs.tile;
       state.cast.forEach((pose, i) => {
         const character = characters[i];
         if (!character) return;
         character.root.position.set(pose.x, pose.y);
         character.root.scale.set(pose.flip ? -pose.scale : pose.scale, pose.scale);
         for (const [id, { node, rest }] of character.nodes) node.angle = rest + (pose.parts[id] ?? 0);
+        for (const { shape, glow } of character.eyeParts) {
+          shape.scale.y = 1 - 0.9 * (pose.blink || 0);
+          glow.alpha = fx.eyeGlow || 0;
+          glow.tint = fx.eyeGlowColor ?? 0xb48cff;
+        }
       });
-      app.renderer.render(app.stage);
+      drawSpeedLines(speedLines, fx.speedLines, width, height);
+      flash.alpha = 0.85 * (fx.flash || 0);
+      flash.tint = fx.flashColor ?? 0xffffff;
+      render();
+    },
+    onPointer(fn) { handler = fn; },
+    pivotOnStage(castIndex, partId) {
+      const node = characters[castIndex]?.nodes.get(partId)?.node;
+      if (!node) return null;
+      const p = node.getGlobalPosition();
+      return { x: p.x, y: p.y };
+    },
+    toWorld(x, y) {
+      const p = world.toLocal({ x, y });
+      return { x: p.x, y: p.y };
     },
     destroy() { app.destroy(true, { children: true }); }
   };

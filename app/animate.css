@@ -8,7 +8,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -app
 .bar h1 { margin: 0; font-size: 1.4rem; }
 .shot-name { color: var(--muted); }
 .stage-frame { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; }
-.stage canvas { display: block; width: 100%; height: auto; }
+.stage canvas { display: block; width: 100%; height: auto; touch-action: none; }
 .stage-error { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
 .stage-error[hidden] { display: none; }
 .controls, .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
