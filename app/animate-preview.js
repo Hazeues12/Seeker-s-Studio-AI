@@ -5,6 +5,7 @@ import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
 import { exportMp4 } from '../engine/export.js';
 import { setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
 import { renderTimeline, FX_LABELS } from './timeline-view.js';
+import { openStore, saveAnimation, loadAnimation } from '../engine/store.js';
 
 const $ = id => document.getElementById(id);
 const fmt = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
@@ -165,8 +166,37 @@ studio.show = show;
 studio.setPlaying = setPlaying;
 studio.refresh = refresh;
 
+// ---- autosave (this browser only) ----
+let db = null, saveTimer = 0;
+function scheduleSave() {
+  if (!db) return;
+  document.body.dataset.saved = 'no';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await saveAnimation(db, studio.anim);
+      document.body.dataset.saved = 'yes';
+      $('save-status').textContent = 'Saved on this device.';
+    } catch {
+      $('save-status').textContent = "Couldn't save this change on this device.";
+    }
+  }, 300);
+}
+studio.onChange = scheduleSave;
+
+async function loadSaved() {
+  try {
+    db = await openStore();
+    const saved = await loadAnimation(db, starterShot.id);
+    if (saved) studio.anim = saved;
+  } catch {
+    db = null;
+    $('save-status').textContent = 'Autosave is off in this browser.';
+  }
+}
+
 // ---- export ----
-const editControls = () => [$('play'), $('scrub'), $('undo'), $('ease'), $('delete-selection'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button')];
+const editControls = () => [$('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button')];
 let downloadUrl = null;
 async function runExport() {
   const button = $('export'), status = $('export-status'), link = $('download');
@@ -226,10 +256,17 @@ function wire() {
       refresh();
     });
   }
+  $('reset').addEventListener('click', () => {
+    if (!confirm('Reset this shot to the starter animation?')) return;
+    setPlaying(false);
+    studio.selection = null;
+    studio.edit(() => structuredClone(starterShot));
+  });
   studio.stage.onPointer(onPointer);
 }
 
 async function start() {
+  await loadSaved();
   try {
     setBackgrounds(backgrounds);
     studio.stage = await createStage($('stage'), { width: studio.anim.width, height: studio.anim.height });
