@@ -21,7 +21,7 @@ const putSaved = (page, mutate) => page.evaluate(async src => {
   if (src === 'ease') bad.cast[0].keys[1].ease = 'bounce';
   if (src === 'width') delete bad.width;
   await new Promise((resolve, reject) => {
-    const req = indexedDB.open('seeker_studio_anim_v1', 1);
+    const req = indexedDB.open('seeker_studio_anim_v1');
     req.onsuccess = () => { const tx = req.result.transaction('animations', 'readwrite'); tx.objectStore('animations').put(bad); tx.oncomplete = () => { req.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
     req.onerror = () => reject(req.error);
   });

@@ -33,7 +33,7 @@ test('declining the reset dialog changes nothing', () => withStudio(async page =
 
 test('a corrupt saved record falls back to the starter', () => withStudio(async page => {
   await page.evaluate(() => new Promise((resolve, reject) => {
-    const req = indexedDB.open('seeker_studio_anim_v1', 1);
+    const req = indexedDB.open('seeker_studio_anim_v1');
     req.onupgradeneeded = () => { for (const s of ['rigs', 'animations']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' }); };
     req.onsuccess = () => { const tx = req.result.transaction('animations', 'readwrite'); tx.objectStore('animations').put({ id: 'shot-1', duration: -1 }); tx.oncomplete = () => { req.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
     req.onerror = () => reject(req.error);
@@ -73,4 +73,44 @@ test('a saved rig with a picture survives a reload and a damaged rig is skipped'
     return result;
   });
   assert.deepEqual(out, { ids: ['rig-1'], name: 'Rin', size: 1234, isBlob: true, after: [] });
+}));
+
+// A page with no Studio script, so the test controls when the database first opens.
+const withBlank = async fn => { const s = await openStudio({ path: '/package.json' }); try { await fn(s.page); assert.deepEqual(s.problems, []); } finally { await s.close(); } };
+
+test('upgrading storage keeps saved characters and shots and adds voice storage', () => withBlank(async page => {
+  const result = await page.evaluate(async () => {
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.open('seeker_studio_anim_v1', 1);
+      req.onupgradeneeded = () => { for (const s of ['rigs', 'animations']) req.result.createObjectStore(s, { keyPath: 'id' }); };
+      req.onsuccess = () => {
+        const tx = req.result.transaction(['rigs', 'animations'], 'readwrite');
+        tx.objectStore('rigs').put({ id: 'rig-9', name: 'Old' }); tx.objectStore('animations').put({ id: 'shot-1', duration: 3 });
+        tx.oncomplete = () => { req.result.close(); resolve(); }; tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+    const { openStore } = await import('/engine/store.js');
+    const db = await openStore();
+    const get = (store, id) => new Promise(r => { db.transaction(store).objectStore(store).get(id).onsuccess = e => r(e.target.result); });
+    return { version: db.version, stores: [...db.objectStoreNames].sort(), rig: (await get('rigs', 'rig-9'))?.name, shot: (await get('animations', 'shot-1'))?.duration };
+  });
+  assert.deepEqual(result, { version: 2, stores: ['animations', 'audio', 'rigs'], rig: 'Old', shot: 3 });
+}));
+
+test('voice recordings are kept, looked up and pruned', () => withBlank(async page => {
+  const result = await page.evaluate(async () => {
+    const { openStore, saveClip, loadClip, pruneClips, newClipId } = await import('/engine/store.js');
+    const db = await openStore();
+    const bytes = Uint8Array.from({ length: 300 }, (_, i) => i % 251);
+    await saveClip(db, { id: 'a', blob: new Blob([bytes], { type: 'audio/wav' }), mime: 'audio/wav', duration: 1.5 });
+    await saveClip(db, { id: 'b', blob: new Blob([new Uint8Array(3)]), mime: 'audio/wav', duration: 0.1 });
+    const a = await loadClip(db, 'a');
+    const same = new Uint8Array(await a.blob.arrayBuffer()).every((v, i) => v === bytes[i]);
+    const removed = await pruneClips(db, new Set(['a']));
+    return { same, mime: a.mime, duration: a.duration, missing: await loadClip(db, 'zzz'), removed, b: await loadClip(db, 'b'), aStill: !!(await loadClip(db, 'a')), id: newClipId() };
+  });
+  assert.equal(result.same, true); assert.equal(result.mime, 'audio/wav'); assert.equal(result.duration, 1.5);
+  assert.equal(result.missing, null); assert.equal(result.removed, 1); assert.equal(result.b, null); assert.equal(result.aStill, true);
+  assert.match(result.id, /^clip-[0-9a-f-]{36}$/);
 }));

@@ -1,4 +1,5 @@
-// Seeker Studio: animations saved in this browser (IndexedDB), never uploaded.
+// Seeker Studio: animations, characters and voice recordings saved in this browser (IndexedDB), never uploaded.
+// Version 2 added the 'audio' store; upgrading keeps everything already saved.
 import { validateRig } from './rig.js';
 export const DB_NAME = 'seeker_studio_anim_v1';
 
@@ -9,9 +10,9 @@ const promised = request => new Promise((resolve, reject) => {
 
 export function openStore() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
-      for (const name of ['rigs', 'animations']) {
+      for (const name of ['rigs', 'animations', 'audio']) {
         if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
       }
     };
@@ -53,4 +54,30 @@ export async function deleteRig(db, id) {
   const tx = db.transaction('rigs', 'readwrite');
   tx.objectStore('rigs').delete(id);
   await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+}
+
+// ---- voice recordings: { id, blob, mime, duration } ----
+const done = tx => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+
+export const newClipId = () => 'clip-' + crypto.randomUUID();
+
+export async function saveClip(db, clip) {
+  const tx = db.transaction('audio', 'readwrite');
+  tx.objectStore('audio').put({ id: clip.id, blob: clip.blob, mime: clip.mime, duration: clip.duration });
+  await done(tx);
+}
+
+export async function loadClip(db, id) {
+  return (await promised(db.transaction('audio').objectStore('audio').get(id))) ?? null;
+}
+
+// Deletes recordings no shot uses any more; resolves to how many were deleted.
+export async function pruneClips(db, keepIds) {
+  const ids = await promised(db.transaction('audio').objectStore('audio').getAllKeys());
+  const gone = ids.filter(id => !keepIds.has(id));
+  if (!gone.length) return 0;
+  const tx = db.transaction('audio', 'readwrite');
+  for (const id of gone) tx.objectStore('audio').delete(id);
+  await done(tx);
+  return gone.length;
 }
