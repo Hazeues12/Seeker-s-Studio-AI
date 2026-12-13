@@ -162,7 +162,7 @@ Each milestone is its own plan, shipped to Mason Live (`/studio/`) like mileston
 - Mason Live worker gains two endpoints behind the existing access key:
   `POST /api/studio/image { prompt, size }` → PNG, and `POST /api/studio/voice { text, voice }` →
   audio, using a Workers AI binding (`AI`). Both return 503 "AI helpers are off" until the binding is
-  configured, and count calls per day in D1 with a cap (default 50 images, 200 voice lines); over the
+  configured, and count calls and estimated neurons per day in D1 with caps (default 20 images, 100 voice lines, and never above 80% of the free daily allocation); over the
   cap → 429 with a plain message. Prompts are not stored beyond the daily counter.
 - Studio: "Make a picture" next to every picture picker (backgrounds, parts, swap options, billboards)
   and "Make a voice" next to Record/Import. Results are stored like imported files; nothing is sent
@@ -192,6 +192,21 @@ three.js (MIT), @pixiv/three-vrm (MIT; MToon, VRM loading, expressions), three.j
 outlines/bloom (MIT), Motion Canvas and Remotion (timeline/editor ideas only — no code needed),
 MoneyPrinterTurbo/ShortGPT (short-video pipeline ideas: captions, 9:16, voice-first), Rhubarb
 (mouth-shape set X/A–H, already our format), Papagayo (amplitude-based lip sync idea).
+
+## Owner's answers (2026-12-13)
+
+The owner said: "You have my ok on anything as long as it don't cost money and find work around
+whenever you can."
+
+- **Sound on iPhone:** try the workaround first. Export uses the browser's own audio encoder
+  (WebCodecs AAC, then Opus), so the Mason security policy does not change. If testing shows that iPhone exports
+  come out silent, the owner has already approved adding `'wasm-unsafe-eval'` to the
+  Mason CSP, which needs no money. It is added only then, with a test, and the hand-over says so.
+- **AI helpers:** approved on the condition that they never cost money. We do not know the
+  owner's Cloudflare plan, so the caps are set so the helpers stay well under Cloudflare's free daily
+  Workers AI allocation, whichever plan it is. The worker counts estimated neurons per call in D1 and stops at 80% of the
+  free allocation. Default caps are lowered so that daily use fits under it (20 pictures, 100 voice lines). Only the
+  Studio endpoints use the `AI` binding. Adding the binding in `deploy.mjs` is approved.
 
 ## Calls made after the builder check (owner can overrule)
 
