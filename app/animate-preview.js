@@ -2,6 +2,7 @@
 import { createStage, setBackgrounds } from '../engine/renderer.js';
 import { evaluate, frameCount, frameTime } from '../engine/timeline.js';
 import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
+import { exportMp4 } from '../engine/export.js';
 
 const $ = id => document.getElementById(id);
 const fmt = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
@@ -36,6 +37,31 @@ export function setPlaying(on) {
 studio.show = show;
 studio.setPlaying = setPlaying;
 
+let downloadUrl = null;
+async function runExport() {
+  const button = $('export'), status = $('export-status'), link = $('download');
+  const shownFrame = studio.frame;
+  setPlaying(false);
+  button.disabled = true;
+  link.hidden = true;
+  status.textContent = 'Rendering 0%…';
+  try {
+    const blob = await exportMp4(studio.stage, studio.anim, { onProgress: p => { status.textContent = 'Rendering ' + p + '%…'; } });
+    studio.lastExport = blob;
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    downloadUrl = URL.createObjectURL(blob);
+    link.href = downloadUrl;
+    link.download = 'seeker-' + studio.anim.id + '.mp4';
+    link.hidden = false;
+    status.textContent = 'Done — ' + studio.anim.duration.toFixed(1) + ' s MP4 ready.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    show(shownFrame);
+    button.disabled = false;
+  }
+}
+
 async function start() {
   try {
     setBackgrounds(backgrounds);
@@ -51,6 +77,8 @@ async function start() {
   $('scrub').max = String(frameCount(studio.anim));
   $('scrub').addEventListener('input', () => { setPlaying(false); show(Number($('scrub').value)); });
   $('play').addEventListener('click', () => setPlaying(!studio.playing));
+  $('export').addEventListener('click', runExport);
+  $('export').disabled = false;
   show(0);
   document.body.dataset.stage = 'ready';
   document.dispatchEvent(new CustomEvent('stage-ready'));
