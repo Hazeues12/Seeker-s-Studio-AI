@@ -106,11 +106,9 @@ export function removeCastMember(anim, index) {
   return next;
 }
 
-// option null removes the swap from the key at the playhead (the set goes back to automatic).
+// option null stores an explicit "(automatic)", which ends any earlier choice from this key on.
 export function setSwap(anim, castIndex, setId, option, t) {
   const [next, key] = keyAtPlayhead(anim, castIndex, t);
-  const swaps = { ...key.pose.swaps };
-  if (option == null) delete swaps[setId]; else swaps[setId] = option;
-  key.pose.swaps = swaps;
+  key.pose.swaps = { ...key.pose.swaps, [setId]: option ?? null };
   return next;
 }

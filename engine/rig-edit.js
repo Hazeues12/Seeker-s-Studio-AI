@@ -34,9 +34,13 @@ const descendsFrom = (rig, id, ancestor) => {
 
 const nextNumber = (ids, prefix) => Math.max(0, ...ids.map(id => (String(id).startsWith(prefix) ? Number(String(id).slice(prefix.length)) || 0 : 0))) + 1;
 
+// Ids of deleted parts and sets are never reused (a saved shot may still have keys for them),
+// so each rig remembers the highest number it has handed out.
 export function addPart(rig, { parent = null, name, shape }) {
   const next = clone(rig);
-  const id = 'part-' + nextNumber(next.parts.map(p => p.id), 'part-');
+  const number = Math.max(nextNumber(next.parts.map(p => p.id), 'part-'), (next.lastPartNumber ?? 0) + 1);
+  next.lastPartNumber = number;
+  const id = 'part-' + number;
   const siblings = next.parts.filter(p => (p.parent ?? null) === parent);
   const z = siblings.length ? Math.max(...siblings.map(p => p.z ?? 0)) + 1 : 0;
   next.parts.push({ id, name, parent, z, shape: clone(shape), pivot: { x: shape.w / 2, y: 0 }, rest: { x: 0, y: 0, rotation: 0 } });
@@ -112,8 +116,20 @@ export function addSwapSet(rig, kind, { label, parts }) {
     if (next.swaps.some(s => s.kind === kind)) throw new Error('This character already has ' + (kind === 'mouth' ? 'mouth shapes.' : 'eye states.'));
   } else if (kind !== 'custom') throw new Error('Unknown swap set kind: ' + kind);
   const names = kind === 'mouth' ? MOUTH_SHAPES : kind === 'eyes' ? EYE_STATES : ['neutral'];
-  const id = kind === 'custom' ? 'swap-' + nextNumber(next.swaps.map(s => s.id), 'swap-') : kind;
-  next.swaps.push({ id, label, kind, parts: [...parts], options: Object.fromEntries(names.map(n => [n, baseShapes(next, parts)])) });
+  let id = kind;
+  if (kind === 'custom') {
+    const number = Math.max(nextNumber(next.swaps.map(s => s.id), 'swap-'), (next.lastSwapNumber ?? 0) + 1);
+    next.lastSwapNumber = number;
+    id = 'swap-' + number;
+  }
+  // New eye states start half-shut and shut, so the character keeps blinking until they are redrawn.
+  const squash = { half: 0.5, closed: 0.1 };
+  const seeded = name => {
+    const shapes = baseShapes(next, parts);
+    if (kind === 'eyes' && squash[name]) for (const shape of Object.values(shapes)) shape.h *= squash[name];
+    return shapes;
+  };
+  next.swaps.push({ id, label, kind, parts: [...parts], options: Object.fromEntries(names.map(n => [n, seeded(n)])) });
   return [next, id];
 }
 

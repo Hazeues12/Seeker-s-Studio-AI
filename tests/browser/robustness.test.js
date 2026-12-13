@@ -83,7 +83,8 @@ test('a jittery tap (a couple of pixels) does not add a key', () => withStudio(a
 }));
 
 for (const [name, mutate] of [
-  ['an unknown character', 'rig'], ['an unknown ease', 'ease'], ['no width', 'width']
+  // an unknown character keeps the shot with a stand-in instead (review3.test.js)
+  ['an unknown ease', 'ease'], ['no width', 'width']
 ]) {
   test(`a saved shot with ${name} opens the starter instead of breaking the editor`, () => withStudio(async page => {
     await putSaved(page, mutate);

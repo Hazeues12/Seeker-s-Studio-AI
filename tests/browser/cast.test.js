@@ -30,6 +30,7 @@ test('a saved character can be added to the shot, moved by its root part, and re
   assert.deepEqual(await page.$$eval('#add-cast option', os => os.map(o => o.value)).then(v => v.sort()), ['rig-1', 'seeker']);
   await page.selectOption('#add-cast', 'rig-1');
   await page.click('#add-cast-button');
+  await page.waitForFunction(() => globalThis.seekerAnimate.anim.cast.length === 2);
   assert.equal(await st(page, () => globalThis.seekerAnimate.anim.cast[1].rigId), 'rig-1');
   assert.equal(await page.locator('.track[data-track="cast-1"]').count(), 1);
   assert.match(await page.textContent('#cast'), /Rin/);
@@ -53,6 +54,7 @@ test('selecting a key shows the character\'s swap sets and changing one keys it 
   await seedRin(page);
   await page.selectOption('#add-cast', 'rig-1');
   await page.click('#add-cast-button');
+  await page.waitForFunction(() => globalThis.seekerAnimate.anim.cast.length === 2);
   await page.locator('.track[data-track="cast-1"] .key').first().click();
   assert.equal(await page.isVisible('select[data-swap="swap-1"]'), true);
   assert.deepEqual(await page.$$eval('select[data-swap="swap-1"] option', os => os.map(o => o.textContent)), ['(automatic)', 'neutral', 'angry']);

@@ -80,5 +80,5 @@ test('setSwap auto-keys at the playhead and null removes the swap', () => {
   const a = setSwap(anim(), 0, 'mouth', 'E', 1);
   const key = a.cast[0].keys.find(k => k.t === 1);
   assert.deepEqual(key.pose.swaps, { mouth: 'E' });
-  assert.deepEqual(setSwap(a, 0, 'mouth', null, 1).cast[0].keys.find(k => k.t === 1).pose.swaps, {});
+  assert.deepEqual(setSwap(a, 0, 'mouth', null, 1).cast[0].keys.find(k => k.t === 1).pose.swaps, { mouth: null });
 });

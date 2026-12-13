@@ -56,6 +56,8 @@ function swapsAt(keys, t) {
     if (key.t > until + 1e-9) break;
     Object.assign(swaps, key.pose?.swaps);
   }
+  // null is an explicit "(automatic)": the set goes back to blink / lip sync from that key on.
+  for (const id of Object.keys(swaps)) if (swaps[id] == null) delete swaps[id];
   return swaps;
 }
 

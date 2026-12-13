@@ -107,7 +107,7 @@ function renderCast() {
     list.append(item);
   });
   const select = $('add-cast'), chosen = select.value;
-  select.replaceChildren(...Object.values(studio.rigs).map(rig => {
+  select.replaceChildren(...Object.values(studio.rigs).filter(rig => !rig.standIn).map(rig => {
     const option = document.createElement('option');
     option.value = rig.id;
     option.textContent = rig.name ?? rig.id;
@@ -291,10 +291,16 @@ async function loadSaved() {
   try {
     db = await Promise.race([openStore(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), OPEN_TIMEOUT_MS))]);
     for (const rig of await loadRigs(db)) studio.rigs[rig.id] = rig;
-    studio.images = await decodeImages(Object.values(studio.rigs));
     const saved = await loadAnimation(db, starterShot.id);
-    if (saved && canOpen(saved)) studio.anim = saved;
-    else if (saved !== null) $('save-status').textContent = "Your saved shot couldn't be opened, so the starter is showing. It stays saved until you change something.";
+    // A character deleted on the Characters page keeps its place in the shot as a stand-in, never losing the shot.
+    const missing = saved ? [...new Set(saved.cast.map(member => member.rigId).filter(id => !studio.rigs[id]))] : [];
+    for (const id of missing) studio.rigs[id] = { ...structuredClone(starterRig), id, name: 'Deleted character', standIn: true };
+    if (saved && canOpen(saved)) {
+      studio.anim = saved;
+      if (missing.length) $('save-status').textContent = 'A character in this shot was deleted, so a stand-in is showing in their place.';
+    } else if (saved !== null) $('save-status').textContent = "Your saved shot couldn't be opened, so the starter is showing. It stays saved until you change something.";
+    // Only the pictures of characters in the shot; others decode when they are added.
+    studio.images = await decodeImages(studio.anim.cast.map(member => studio.rigs[member.rigId]).filter(Boolean));
   } catch {
     db = null;
     $('save-status').textContent = 'Autosave is off in this browser.';
@@ -362,10 +368,22 @@ function wire() {
       refresh();
     });
   }
-  $('add-cast-button').addEventListener('click', () => {
+  $('add-cast-button').addEventListener('click', async () => {
     const rigId = $('add-cast').value;
     if (!studio.rigs[rigId]) return;
     setPlaying(false);
+    if (db && rigId !== starterRig.id) {
+      // Re-read: the character may have been changed or deleted on the Characters page since this page opened.
+      const fresh = (await loadRigs(db).catch(() => null))?.find(rig => rig.id === rigId);
+      if (!fresh) {
+        delete studio.rigs[rigId];
+        $('save-status').textContent = 'That character was deleted on the Characters page.';
+        refresh();
+        return;
+      }
+      if (!studio.anim.cast.some(member => member.rigId === rigId)) studio.rigs[rigId] = fresh;
+    }
+    await decodeImages([studio.rigs[rigId]], studio.images);
     studio.edit(a => addCastMember(a, rigId, frameTime(studio.frame, a.fps)));
   });
   $('reset').addEventListener('click', () => {
@@ -398,4 +416,5 @@ async function start() {
   document.body.dataset.stage = 'ready';
   document.dispatchEvent(new CustomEvent('stage-ready'));
 }
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // back/forward cache: reload saved data
 start();

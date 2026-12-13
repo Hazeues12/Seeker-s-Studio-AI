@@ -26,3 +26,9 @@ test('evaluate steps swaps and merges them across keys', () => {
   assert.deepEqual(evaluate(a, 3).cast[0].swaps, { mouth: 'E', eyes: 'half' });
   assert.deepEqual(evaluate(anim([key(0, 0, 0)]), 1).cast[0].swaps, {});
 });
+test('(automatic) on a later key really goes back to automatic from that key on', () => {
+  const a = anim([swapKey(0, { mouth: 'E' }), swapKey(1, { mouth: null }), swapKey(2)]);
+  assert.deepEqual(evaluate(a, 0.5).cast[0].swaps, { mouth: 'E' });
+  assert.deepEqual(evaluate(a, 1).cast[0].swaps, {});
+  assert.deepEqual(evaluate(a, 2).cast[0].swaps, {});
+});

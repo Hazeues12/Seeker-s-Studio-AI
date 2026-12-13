@@ -112,20 +112,30 @@ function renderPanel() {
 // ---- pictures ----
 const round2 = n => Math.round(n * 100) / 100;
 // A picture shape scaled so its longer side matches the part's current longer side.
+// Stored at about 4× the part's size (at least 256 px, at most 1024 px): enough for zoom and export, without
+// keeping full phone photos in memory on an iPhone.
 async function pictureShape(file, current) {
-  const { blob, w, h } = await shrinkImage(file);
+  const need = Math.max(256, Math.min(1024, Math.ceil(4 * Math.max(current.w, current.h))));
+  const { blob, w, h } = await shrinkImage(file, need);
   const imageId = newImageId();
   page.images.set(imageId, await createImageBitmap(blob)); // kept for the whole visit, so undo can show it again
   const k = Math.max(current.w, current.h) / Math.max(w, h);
   return { type: 'image', image: blob, imageId, w: round2(w * k), h: round2(h * k) };
 }
 
-function pickPicture(input, apply) {
+// `make(file)` builds the new shape; `apply(shape)` edits. If the character was switched while the picture
+// was being prepared, the picture is dropped rather than put on another character's part with the same id.
+function pickPicture(input, make, apply) {
   input.addEventListener('change', async () => {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    try { await apply(file); } catch (error) { status(error.message); refresh(); }
+    const rigId = page.rigId;
+    try {
+      const shape = await make(file);
+      if (page.rigId !== rigId) { status("The picture wasn't added because you switched characters."); return; }
+      apply(shape);
+    } catch (error) { status(error.message); refresh(); }
   });
 }
 
@@ -150,6 +160,7 @@ function renderSwaps() {
   }));
   $('swap-editor').hidden = !set;
   if (!set) return;
+  if (!(page.preview[set.id] in set.options)) page.preview[set.id] = Object.keys(set.options)[0];
   const option = page.preview[set.id];
   $('swap-options').replaceChildren(...Object.keys(set.options).map(name => {
     const button = el('button', { type: 'button', textContent: name });
@@ -188,7 +199,7 @@ function swapPartEditor(set, option, partId) {
   };
   const picture = el('input', { type: 'file', accept: 'image/*' });
   picture.dataset.swapImage = partId;
-  pickPicture(picture, async file => { const next = await pictureShape(file, shape); page.edit(rig => setSwapShape(rig, set.id, option, partId, next)); });
+  pickPicture(picture, file => pictureShape(file, shape), next => page.edit(rig => setSwapShape(rig, set.id, option, partId, next)));
   return el('div', { className: 'swap-part' },
     el('h3', { textContent: label(part) + ' — ' + option }),
     el('label', { className: 'field' }, 'Look ', look),
@@ -278,6 +289,7 @@ function choose(rigId) {
   page.preview = {};
   page.set = null;
   refresh();
+  decodeImages([page.rig], page.images).then(() => { if (page.rigId === rigId) draw(); });
 }
 
 // ---- characters ----
@@ -293,6 +305,8 @@ async function deleteCharacter() {
   const rig = page.rig;
   if (rig.id === starterRig.id) {
     if (!confirm('Put Seeker back the way it came?')) return;
+    clearTimeout(saveTimer); // a pending save would write the edited Seeker back after the delete
+    saveTimer = 0;
     if (db) await deleteRig(db, rig.id).catch(() => {});
     page.rigs[rig.id] = structuredClone(starterRig);
     choose(rig.id);
@@ -401,12 +415,11 @@ function wire() {
   $('part-forward').addEventListener('click', onPart((rig, id) => updatePart(rig, id, { z: (rig.parts.find(p => p.id === id).z ?? 0) + 1 })));
   $('part-eye').addEventListener('change', onPart((rig, id) => setEye(rig, id, $('part-eye').checked)));
   $('delete-part').addEventListener('click', onPart((rig, id) => removePart(rig, id)));
-  pickPicture($('part-image'), async file => {
-    const id = page.selected;
-    if (!id) return;
-    const next = await pictureShape(file, page.rig.parts.find(p => p.id === id).shape);
-    page.edit(rig => updatePart(rig, id, { shape: next }));
-  });
+  let pictureFor = null;
+  $('part-image').addEventListener('click', () => { pictureFor = page.selected; });
+  pickPicture($('part-image'),
+    file => { pictureFor = pictureFor ?? page.selected; return pictureShape(file, page.rig.parts.find(p => p.id === pictureFor).shape); },
+    next => { const id = pictureFor; pictureFor = null; if (id) page.edit(rig => updatePart(rig, id, { shape: next })); });
   const selectedParts = () => (page.selected ? [page.selected] : []);
   $('add-mouth').addEventListener('click', () => addSet('mouth', 'Mouth', selectedParts()));
   $('add-eyes').addEventListener('click', () => addSet('eyes', 'Eyes', page.rig.eyes?.length ? [...page.rig.eyes] : selectedParts()));
@@ -430,7 +443,7 @@ async function loadSaved() {
   try {
     db = await Promise.race([openStore(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), OPEN_TIMEOUT_MS))]);
     for (const rig of await loadRigs(db)) page.rigs[rig.id] = rig;
-    page.images = await decodeImages(Object.values(page.rigs));
+    page.images = await decodeImages([page.rig]); // only the open character; others decode when opened
   } catch {
     db = null;
     status('Saving is off in this browser, so new characters will not be kept.');
@@ -453,4 +466,5 @@ async function start() {
   refresh();
   document.body.dataset.stage = 'ready';
 }
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // back/forward cache: reload saved data
 start();

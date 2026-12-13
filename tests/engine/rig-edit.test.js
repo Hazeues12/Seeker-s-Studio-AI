@@ -105,3 +105,20 @@ test('custom options can be added and edited; duplicate names and non-custom set
   const [m] = addSwapSet(starterRig, 'mouth', { label: 'Mouth', parts: ['mouth'] });
   assert.throws(() => addSwapOption(m, 'mouth', 'Z'), /custom/);
 });
+
+// ---- review fixes ----
+test('deleted part and swap-set ids are never handed out again', () => {
+  let [r, a] = addPart(starterRig, { parent: 'head', name: 'Hat', shape: box });
+  r = removePart(r, a);
+  const [, b] = addPart(r, { parent: 'head', name: 'Sword', shape: box });
+  assert.notEqual(b, a);
+  let [s, x] = addSwapSet(starterRig, 'custom', { label: 'Face', parts: ['mouth'] });
+  s = removeSwapSet(s, x);
+  assert.notEqual(addSwapSet(s, 'custom', { label: 'Face', parts: ['mouth'] })[1], x);
+});
+
+test('new eye states start half-shut and shut, so the character keeps blinking', () => {
+  const [r] = addSwapSet(starterRig, 'eyes', { label: 'Eyes', parts: ['eyeL', 'eyeR'] });
+  const h = part(starterRig, 'eyeL').shape.h;
+  assert.deepEqual([r.swaps[0].options.open.eyeL.h, r.swaps[0].options.half.eyeL.h, r.swaps[0].options.closed.eyeL.h], [h, h * 0.5, h * 0.1]);
+});
