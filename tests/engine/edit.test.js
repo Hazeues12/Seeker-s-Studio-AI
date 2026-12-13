@@ -1,0 +1,60 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { snapTime, keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../../engine/edit.js';
+
+const key = (t, head, x = 0) => ({ t, ease: 'linear', pose: { x, y: 0, scale: 1, flip: false, parts: { head } } });
+const anim = () => ({ id: 's', duration: 4, fps: 24, width: 1280, height: 720, fx: [],
+  cast: [{ rigId: 'r', keys: [key(0, 0), key(2, 40)] }], camera: [{ t: 0, ease: 'linear', x: 640, y: 360, zoom: 1 }] });
+
+test('snaps to frames', () => assert.equal(snapTime(anim(), 1.013), 1));
+test('keyIndexAt finds keys within half a frame', () => {
+  const keys = anim().cast[0].keys;
+  assert.equal(keyIndexAt(keys, 2.01, 24), 1); assert.equal(keyIndexAt(keys, 1, 24), -1);
+});
+test('inserts a key holding the evaluated in-between pose', () => {
+  const next = setPartRotation(anim(), 0, 'armR_upper', 90, 1);
+  const k = next.cast[0].keys.find(k => k.t === 1);
+  assert.equal(k.pose.parts.head, 20); assert.equal(k.pose.parts.armR_upper, 90); assert.equal(k.ease, 'easeInOut');
+  assert.equal(k.pose.blink, undefined); assert.equal(k.pose.rigId, undefined);
+});
+test('edits an existing key within half a frame', () => {
+  const next = setPartRotation(anim(), 0, 'head', 5, 2.01);
+  assert.equal(next.cast[0].keys.length, 2); assert.equal(next.cast[0].keys[1].pose.parts.head, 5);
+});
+test('does not mutate the input', () => {
+  const a = anim(), before = JSON.stringify(a);
+  setPartRotation(a, 0, 'head', 5, 1); setPosition(a, 0, 9, 9, 3); setKeyEase(a, { cast: 0 }, 0, 'snap');
+  deleteKey(a, { cast: 0 }, 0); applyCameraPreset(a, 'pushIn'); removeFx(addFx(a, 'shake', 1), 'fx-1');
+  assert.equal(JSON.stringify(a), before);
+});
+test('keys stay sorted', () => assert.deepEqual(setPosition(anim(), 0, 5, 5, 1).cast[0].keys.map(k => k.t), [0, 1, 2]));
+test('setPosition sets x and y at the playhead', () => {
+  const k = setPosition(anim(), 0, 100, 50, 3).cast[0].keys.find(k => k.t === 3);
+  assert.deepEqual([k.pose.x, k.pose.y], [100, 50]);
+});
+test('setKeyEase changes only that key, for cast and camera tracks', () => {
+  const a = setKeyEase(anim(), { cast: 0 }, 1, 'snap');
+  assert.deepEqual(a.cast[0].keys.map(k => k.ease), ['linear', 'snap']);
+  assert.equal(setKeyEase(anim(), 'camera', 0, 'snap').camera[0].ease, 'snap');
+});
+test('deleteKey removes a key but never the last one', () => {
+  assert.equal(deleteKey(anim(), { cast: 0 }, 0).cast[0].keys.length, 1);
+  const a = anim(); assert.equal(deleteKey(a, 'camera', 0), a);
+});
+test('camera presets', () => {
+  const c = { x: 640, y: 360 };
+  assert.deepEqual(applyCameraPreset(anim(), 'hold').camera, [{ t: 0, ease: 'linear', ...c, zoom: 1 }]);
+  assert.deepEqual(applyCameraPreset(anim(), 'pushIn').camera, [{ t: 0, ease: 'linear', ...c, zoom: 1 }, { t: 4, ease: 'easeInOut', ...c, zoom: 1.25 }]);
+  assert.deepEqual(applyCameraPreset(anim(), 'pullBack').camera.map(k => k.zoom), [1.25, 1]);
+  assert.deepEqual(applyCameraPreset(anim(), 'panLeft').camera.map(k => [k.x, k.zoom]), [[800, 1.15], [480, 1.15]]);
+  assert.deepEqual(applyCameraPreset(anim(), 'panRight').camera.map(k => [k.x, k.zoom]), [[480, 1.15], [800, 1.15]]);
+  assert.throws(() => applyCameraPreset(anim(), 'spin'), /Unknown camera preset/);
+});
+test('addFx uses default lengths, clamps to the shot, spans the shot for bgScroll, numbers ids', () => {
+  let a = addFx(anim(), 'impactFlash', 1.013);
+  assert.deepEqual([a.fx[0].id, a.fx[0].start, a.fx[0].end], ['fx-1', 1, 1.3]);
+  assert.equal(a.fx[0].params.color, 0xffffff);
+  a = addFx(a, 'eyeGlow', 3.5); assert.deepEqual([a.fx[1].id, a.fx[1].end], ['fx-2', 4]);
+  a = addFx(a, 'bgScroll', 2); assert.deepEqual([a.fx[2].start, a.fx[2].end], [0, 4]);
+  assert.throws(() => addFx(anim(), 'lasers', 1), /Unknown effect/);
+});
+test('removeFx removes by id', () => assert.equal(removeFx(addFx(anim(), 'shake', 1), 'fx-1').fx.length, 0));
