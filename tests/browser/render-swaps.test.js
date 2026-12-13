@@ -13,7 +13,7 @@ const count = (page, { swaps = {}, picture = false, decode = true, color, blink 
   if (picture) {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'); g.fillStyle = '#ff0000'; g.fillRect(0, 0, 64, 64);
-    faceShape = { type: 'image', w: 200, h: 200, image: await new Promise(r => c.toBlob(r, 'image/png')) };
+    faceShape = { type: 'image', w: 200, h: 200, image: await new Promise(r => c.toBlob(r, 'image/png')), imageId: 'img-face' };
   }
   const rig = {
     id: 'test-face', name: 'Face', eyes: ['eye'],

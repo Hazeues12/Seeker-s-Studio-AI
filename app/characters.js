@@ -3,9 +3,9 @@ import { createStage } from '../engine/renderer.js';
 import { evaluate } from '../engine/timeline.js';
 import { starterRig, starterShot } from '../engine/starter.js';
 import { partOrder, rootPart, validateRig } from '../engine/rig.js';
-import { addPart, removePart, updatePart, movePart, movePivot, setParent, setEye } from '../engine/rig-edit.js';
+import { addPart, removePart, updatePart, movePart, movePivot, setParent, setEye, addSwapSet, addSwapOption, setSwapShape, removeSwapSet } from '../engine/rig-edit.js';
 import { openStore, saveRig, loadRigs, deleteRig, loadAnimation } from '../engine/store.js';
-import { decodeImages } from '../engine/images.js';
+import { decodeImages, shrinkImage, newImageId } from '../engine/images.js';
 
 const $ = id => document.getElementById(id);
 const UNDO_LIMIT = 100;
@@ -14,7 +14,7 @@ const SIZE = 720;
 
 export const page = {
   rigs: { [starterRig.id]: structuredClone(starterRig) }, rigId: starterRig.id,
-  selected: null, mode: 'move', undoStack: [], stage: null, images: new Map(), preview: {}
+  selected: null, set: null, mode: 'move', undoStack: [], stage: null, images: new Map(), preview: {}
 };
 Object.defineProperty(page, 'rig', { get: () => page.rigs[page.rigId] });
 globalThis.seekerCharacters = page;
@@ -109,11 +109,114 @@ function renderPanel() {
   $('delete-part').disabled = rig.parts.length <= 1;
 }
 
+// ---- pictures ----
+const round2 = n => Math.round(n * 100) / 100;
+// A picture shape scaled so its longer side matches the part's current longer side.
+async function pictureShape(file, current) {
+  const { blob, w, h } = await shrinkImage(file);
+  const imageId = newImageId();
+  page.images.set(imageId, await createImageBitmap(blob)); // kept for the whole visit, so undo can show it again
+  const k = Math.max(current.w, current.h) / Math.max(w, h);
+  return { type: 'image', image: blob, imageId, w: round2(w * k), h: round2(h * k) };
+}
+
+function pickPicture(input, apply) {
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try { await apply(file); } catch (error) { status(error.message); refresh(); }
+  });
+}
+
+// ---- swap sets ----
+const findSet = () => (page.rig.swaps || []).find(set => set.id === page.set) ?? null;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function renderSwaps() {
+  const rig = page.rig, set = findSet();
+  if (!set) page.set = null;
+  $('swap-sets').replaceChildren(...(rig.swaps || []).map(s => {
+    const button = el('button', { type: 'button', textContent: s.label });
+    button.dataset.set = s.id;
+    button.setAttribute('aria-pressed', String(s.id === page.set));
+    button.addEventListener('click', () => chooseSet(s.id));
+    return button;
+  }));
+  $('swap-editor').hidden = !set;
+  if (!set) return;
+  const option = page.preview[set.id];
+  $('swap-options').replaceChildren(...Object.keys(set.options).map(name => {
+    const button = el('button', { type: 'button', textContent: name });
+    button.dataset.option = name;
+    button.setAttribute('aria-pressed', String(name === option));
+    button.addEventListener('click', () => { page.preview[set.id] = name; refresh(); });
+    return button;
+  }));
+  $('custom-option').hidden = set.kind !== 'custom';
+  $('swap-parts').replaceChildren(...set.parts.map(partId => swapPartEditor(set, option, partId)));
+}
+
+function swapPartEditor(set, option, partId) {
+  const part = page.rig.parts.find(p => p.id === partId);
+  const shape = set.options[option]?.[partId] ?? part.shape;
+  const edit = patch => page.edit(rig => setSwapShape(rig, set.id, option, partId, { ...shape, ...patch }));
+  const look = el('select', {}, ...[['rect', 'Box'], ['ellipse', 'Oval'], ['image', 'Picture']].map(([value, text]) => el('option', { value, textContent: text })));
+  look.dataset.swapShape = partId;
+  look.value = shape.type;
+  look.addEventListener('change', () => {
+    if (look.value === 'image') { picture.click(); return; }
+    edit(shape.type === 'image' ? { type: look.value, fill: 0x888888, image: undefined, imageId: undefined } : { type: look.value });
+  });
+  const colour = el('input', { type: 'color', value: hex(shape.fill ?? 0x888888), disabled: shape.type === 'image' });
+  colour.dataset.swapColor = partId;
+  colour.addEventListener('change', () => edit({ fill: parseInt(colour.value.slice(1), 16) }));
+  const size = key => {
+    const input = el('input', { type: 'number', min: 2, max: 2000, value: String(Math.round(shape[key])) });
+    input.dataset['swap' + key.toUpperCase()] = partId;
+    input.setAttribute('inputmode', 'numeric');
+    input.addEventListener('change', () => {
+      const value = Math.min(2000, Math.max(2, Number(input.value) || 2));
+      if (value !== shape[key]) edit({ [key]: value });
+    });
+    return input;
+  };
+  const picture = el('input', { type: 'file', accept: 'image/*' });
+  picture.dataset.swapImage = partId;
+  pickPicture(picture, async file => { const next = await pictureShape(file, shape); page.edit(rig => setSwapShape(rig, set.id, option, partId, next)); });
+  return el('div', { className: 'swap-part' },
+    el('h3', { textContent: label(part) + ' — ' + option }),
+    el('label', { className: 'field' }, 'Look ', look),
+    el('label', { className: 'field' }, 'Colour ', colour),
+    el('div', { className: 'row' }, el('label', { className: 'field small' }, 'Width ', size('w')), el('label', { className: 'field small' }, 'Height ', size('h'))),
+    el('label', { className: 'field' }, 'Picture ', picture));
+}
+
+function chooseSet(setId) {
+  page.set = setId;
+  const set = findSet();
+  if (set && !(page.preview[setId] in set.options)) page.preview[setId] = Object.keys(set.options)[0];
+  refresh();
+}
+
+function addSet(kind, label, parts) {
+  if (!parts.length) { status('Pick a part in Layers first.'); return; }
+  let added = null;
+  page.edit(rig => { const [next, id] = addSwapSet(rig, kind, { label, parts }); added = id; return next; });
+  if (added) chooseSet(added);
+}
+
 function refresh() {
   if (page.selected && !page.rig.parts.some(p => p.id === page.selected)) page.selected = null;
   renderCharacters();
   renderLayers();
   renderPanel();
+  renderSwaps();
   for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === page.mode));
   $('undo').disabled = !page.undoStack.length;
   draw();
@@ -173,6 +276,7 @@ function choose(rigId) {
   page.selected = null;
   page.undoStack = [];
   page.preview = {};
+  page.set = null;
   refresh();
 }
 
@@ -283,7 +387,7 @@ function wire() {
   $('part-shape').addEventListener('change', onPart((rig, id) => {
     const type = $('part-shape').value, shape = rig.parts.find(p => p.id === id).shape;
     if (type === 'image') { $('part-image').click(); return rig; } // the picture input finishes the change
-    return updatePart(rig, id, { shape: shape.type === 'image' ? { type, fill: 0x888888, image: undefined } : { type } });
+    return updatePart(rig, id, { shape: shape.type === 'image' ? { type, fill: 0x888888, image: undefined, imageId: undefined } : { type } });
   }));
   $('part-color').addEventListener('change', onPart((rig, id) => updatePart(rig, id, { shape: { fill: parseInt($('part-color').value.slice(1), 16) } })));
   const size = key => onPart((rig, id) => {
@@ -297,6 +401,27 @@ function wire() {
   $('part-forward').addEventListener('click', onPart((rig, id) => updatePart(rig, id, { z: (rig.parts.find(p => p.id === id).z ?? 0) + 1 })));
   $('part-eye').addEventListener('change', onPart((rig, id) => setEye(rig, id, $('part-eye').checked)));
   $('delete-part').addEventListener('click', onPart((rig, id) => removePart(rig, id)));
+  pickPicture($('part-image'), async file => {
+    const id = page.selected;
+    if (!id) return;
+    const next = await pictureShape(file, page.rig.parts.find(p => p.id === id).shape);
+    page.edit(rig => updatePart(rig, id, { shape: next }));
+  });
+  const selectedParts = () => (page.selected ? [page.selected] : []);
+  $('add-mouth').addEventListener('click', () => addSet('mouth', 'Mouth', selectedParts()));
+  $('add-eyes').addEventListener('click', () => addSet('eyes', 'Eyes', page.rig.eyes?.length ? [...page.rig.eyes] : selectedParts()));
+  $('add-expression').addEventListener('click', () => {
+    const n = (page.rig.swaps || []).filter(s => s.kind === 'custom').length;
+    addSet('custom', n ? 'Expression ' + (n + 1) : 'Expression', selectedParts());
+  });
+  $('add-option').addEventListener('click', () => {
+    const set = findSet(), name = $('option-name').value.trim();
+    if (!set || !name) return;
+    const before = page.rig;
+    page.edit(rig => addSwapOption(rig, set.id, name));
+    if (page.rig !== before) { $('option-name').value = ''; page.preview[set.id] = name; refresh(); }
+  });
+  $('remove-set').addEventListener('click', () => { const set = findSet(); if (set) page.edit(rig => removeSwapSet(rig, set.id)); });
   page.stage.onPointer(onPointer);
 }
 

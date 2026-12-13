@@ -56,7 +56,7 @@ test('a saved rig with a picture survives a reload and a damaged rig is skipped'
     const db = await openStore();
     const rig = structuredClone(starterRig);
     rig.id = 'rig-1'; rig.name = 'Rin';
-    rig.parts[0].shape = { type: 'image', w: 56, h: 100, image: new Blob([new Uint8Array(1234)], { type: 'image/png' }) };
+    rig.parts[0].shape = { type: 'image', w: 56, h: 100, image: new Blob([new Uint8Array(1234)], { type: 'image/png' }), imageId: 'img-1' };
     await saveRig(db, rig);
     await new Promise(r => { const tx = db.transaction('rigs', 'readwrite'); tx.objectStore('rigs').put({ id: 'bad' }); tx.oncomplete = r; });
     db.close();

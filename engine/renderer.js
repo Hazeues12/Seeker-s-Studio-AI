@@ -70,7 +70,7 @@ function rooftopLayer(bg) {
 
 function buildCharacter(rig, castIndex, textureFor) {
   validateRig(rig);
-  const makeShape = (shape, pivot) => (shape.type === 'image' ? pictureObject(shape, pivot, textureFor(shape.image)) : shapeGraphic(shape, pivot));
+  const makeShape = (shape, pivot) => (shape.type === 'image' ? pictureObject(shape, pivot, textureFor(shape.imageId)) : shapeGraphic(shape, pivot));
   const optionShapes = new Map(); // partId -> [[key, shape]]
   for (const set of rig.swaps || []) for (const [option, shapes] of Object.entries(set.options || {})) {
     for (const id of set.parts) if (shapes?.[id]) (optionShapes.get(id) ?? optionShapes.set(id, []).get(id)).push([set.id + ':' + option, shapes[id]]);
@@ -186,8 +186,8 @@ export async function createStage(host, { width, height }) {
       characters = anim.cast.map((member, castIndex) => {
         const rig = rigsById[member.rigId];
         if (!rig) throw new Error('Missing rig: ' + member.rigId);
-        const character = buildCharacter(rig, castIndex, blob => {
-          const bitmap = images.get(blob);
+        const character = buildCharacter(rig, castIndex, imageId => {
+          const bitmap = images.get(imageId);
           if (!bitmap) return null;
           if (!textures.has(bitmap)) textures.set(bitmap, pixi().Texture.from(bitmap));
           return textures.get(bitmap);

@@ -7,7 +7,7 @@ export const MOUTH_SHAPES = ['X', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']; // Rh
 export const EYE_STATES = ['open', 'half', 'closed'];
 
 const shapeOk = shape => SHAPES.has(shape?.type) &&
-  (shape.type !== 'image' || (shape.w > 0 && shape.h > 0 && typeof Blob !== 'undefined' && shape.image instanceof Blob));
+  (shape.type !== 'image' || (shape.w > 0 && shape.h > 0 && typeof shape.imageId === 'string' && !!shape.imageId && typeof Blob !== 'undefined' && shape.image instanceof Blob));
 
 export const rootPart = rig => rig.parts.find(part => part.parent == null);
 

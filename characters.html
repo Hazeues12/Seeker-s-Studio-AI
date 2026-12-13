@@ -70,6 +70,26 @@
         <label class="check"><input id="part-eye" type="checkbox" /> Blinks like an eye</label>
         <button type="button" id="delete-part">Delete part</button>
       </section>
+
+      <section class="tools" aria-label="Swap sets">
+        <h2>Mouths, eyes and expressions</h2>
+        <p class="hint">Pick a part first, then add a set. Each choice in a set can give that part a different look.</p>
+        <div class="row">
+          <button type="button" id="add-mouth">Add mouth shapes</button>
+          <button type="button" id="add-eyes">Add eye states</button>
+          <button type="button" id="add-expression">Add expression</button>
+        </div>
+        <div id="swap-sets" class="tool-row"></div>
+        <div id="swap-editor" class="swap-editor" hidden>
+          <div id="swap-options" class="tool-row"></div>
+          <div id="custom-option" class="row">
+            <label class="field small">New choice <input id="option-name" maxlength="24" autocomplete="off" /></label>
+            <button type="button" id="add-option">Add choice</button>
+          </div>
+          <div id="swap-parts" class="swap-parts"></div>
+          <button type="button" id="remove-set">Remove this set</button>
+        </div>
+      </section>
     </div>
   </div>
 </main>

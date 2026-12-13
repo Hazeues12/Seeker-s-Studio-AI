@@ -119,3 +119,67 @@ test('a character used by the saved shot cannot be deleted; others can; Seeker c
   await reload(page);
   assert.equal(await page.inputValue('#character-name'), 'Seeker');
 }));
+
+// ---- pictures and swap sets ----
+const png = async (page, w, h, color) => Buffer.from((await page.evaluate(([w, h, color]) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, w, h);
+  return c.toDataURL('image/png').split(',')[1];
+}, [w, h, color])), 'base64');
+const countColor = (data, [r, g, b]) => { let n = 0; for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - r) < 12 && Math.abs(data[i + 1] - g) < 12 && Math.abs(data[i + 2] - b) < 12) n++; return n; };
+
+test('picking a picture turns the part into that picture, sized to the part', () => withPage(async page => {
+  await page.click('#layers button[data-part="head"]');
+  await page.setInputFiles('#part-image', { name: 'face.png', mimeType: 'image/png', buffer: await png(page, 50, 30, '#ff0000') });
+  await page.waitForFunction(() => globalThis.seekerCharacters.rig.parts.find(p => p.id === 'head').shape.type === 'image', null, { timeout: 5000 });
+  const shape = (await part(page, 'head')).shape;
+  assert.deepEqual([shape.w, Math.round(shape.h * 10) / 10], [74, 44.4]);
+  assert.ok(countColor(await pixels(page), [255, 0, 0]) > 1000, 'the red picture is drawn');
+  assert.equal(await page.inputValue('#part-shape'), 'image');
+}));
+
+test('a file that is not a picture shows a friendly message and changes nothing', () => withPage(async page => {
+  await page.click('#layers button[data-part="head"]');
+  const before = JSON.stringify(await part(page, 'head'));
+  await page.setInputFiles('#part-image', { name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('not a picture') });
+  await page.waitForFunction(() => /couldn't be opened/.test(document.getElementById('save-status').textContent), null, { timeout: 5000 });
+  assert.equal(JSON.stringify(await part(page, 'head')), before);
+}));
+
+test('mouth shapes: nine options, and an edited option shows only when chosen', () => withPage(async page => {
+  await page.click('#layers button[data-part="mouth"]');
+  await page.click('#add-mouth');
+  assert.deepEqual(await page.$$eval('#swap-options button[data-option]', bs => bs.map(b => b.dataset.option)), ['X', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+  await page.click('#swap-options button[data-option="X"]');
+  const plain = await pixels(page);
+  await page.click('#swap-options button[data-option="E"]');
+  await page.fill('input[data-swap-w="mouth"]', '40');
+  await page.locator('input[data-swap-w="mouth"]').blur();
+  await page.fill('input[data-swap-h="mouth"]', '24');
+  await page.locator('input[data-swap-h="mouth"]').blur();
+  assert.deepEqual(await ch(page, () => { const o = globalThis.seekerCharacters.rig.swaps[0].options.E.mouth; return [o.w, o.h]; }), [40, 24]);
+  assert.ok(diff(plain, await pixels(page)) > 100, 'E looks different');
+  await page.click('#swap-options button[data-option="X"]');
+  assert.ok(diff(plain, await pixels(page)) < 5, 'X is unchanged');
+  await page.click('#layers button[data-part="mouth"]');
+  await page.click('#add-mouth');
+  assert.match(await page.textContent('#save-status'), /already has mouth shapes/);
+}));
+
+test('an expression set takes named options, a swap picture, and survives a reload', () => withPage(async page => {
+  await page.click('#layers button[data-part="head"]');
+  await page.click('#add-expression');
+  await page.fill('#option-name', 'angry');
+  await page.click('#add-option');
+  assert.deepEqual(await page.$$eval('#swap-options button[data-option]', bs => bs.map(b => b.dataset.option)), ['neutral', 'angry']);
+  await page.click('#swap-options button[data-option="angry"]');
+  await page.setInputFiles('input[data-swap-image="head"]', { name: 'angry.png', mimeType: 'image/png', buffer: await png(page, 40, 40, '#00ff00') });
+  await page.waitForFunction(() => globalThis.seekerCharacters.rig.swaps[0].options.angry.head.type === 'image', null, { timeout: 5000 });
+  assert.ok(countColor(await pixels(page), [0, 255, 0]) > 1000, 'the angry face is drawn while previewed');
+  await page.click('#swap-options button[data-option="neutral"]');
+  assert.equal(countColor(await pixels(page), [0, 255, 0]), 0);
+  await saved(page);
+  await reload(page);
+  assert.deepEqual(await ch(page, () => globalThis.seekerCharacters.rig.swaps.map(s => [s.label, Object.keys(s.options)])), [['Expression', ['neutral', 'angry']]]);
+  assert.equal(await ch(page, () => globalThis.seekerCharacters.rig.swaps[0].options.angry.head.image instanceof Blob), true);
+}));
