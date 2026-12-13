@@ -25,3 +25,10 @@ test('removes stale files from a previous sync', () => {
 test('refuses a target that is not a Mason public folder argument', () => {
   assert.throws(() => syncToMason(''), /public folder/);
 });
+
+test('the Characters page and its modules are synced under their own names', () => {
+  for (const f of ['characters.html', 'app/characters.js', 'app/characters.css', 'engine/rig-edit.js', 'engine/swaps.js', 'engine/images.js']) assert.ok(STUDIO_FILES.includes(f), f);
+  const pub = mkdtempSync(join(tmpdir(), 'mason-pub-'));
+  syncToMason(pub);
+  assert.equal(readFileSync(join(pub, 'studio', 'characters.html'), 'utf8'), readFileSync(new URL('../../characters.html', import.meta.url), 'utf8'));
+});

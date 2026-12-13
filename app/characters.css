@@ -1,0 +1,20 @@
+/* Characters page: preview on the left (top on phones), layers and the part panel beside it. */
+.rig-layout { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .rig-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
+.rig-preview { display: grid; gap: 10px; }
+.rig-frame { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 1 / 1; max-height: 70vh; margin: 0 auto; width: 100%; max-width: 70vh; }
+.pivot-marker { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid var(--accent); background: rgba(255, 126, 182, .25); pointer-events: none; }
+.pivot-marker[hidden] { display: none; }
+.rig-side { display: grid; gap: 12px; }
+.layers { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.layers button { justify-content: flex-start; border-radius: 12px; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.characters [hidden] { display: none !important; }
+.part-panel, .characters .tools { display: grid; gap: 10px; }
+.field { display: grid; gap: 4px; color: var(--muted); }
+.field input:not([type=checkbox]):not([type=file]), .field select { min-height: 44px; border-radius: 12px; border: 1px solid #2e3354; background: var(--panel); color: var(--text); font: inherit; padding: 0 10px; width: 100%; }
+.field input[type=color] { padding: 4px; }
+.field input[type=file] { min-height: 44px; color: var(--muted); }
+.field.small { flex: 1; min-width: 110px; }
+.check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); }

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Seeker Studio — Characters</title>
+<link rel="stylesheet" href="app/animate.css" />
+<link rel="stylesheet" href="app/characters.css" />
+<script src="vendor/pixi.min.js" defer></script>
+<script src="vendor/pixi-unsafe-eval.min.js" defer></script>
+<script type="module" src="app/characters.js"></script>
+</head>
+<body data-stage="loading">
+<main class="animate characters">
+  <header class="bar">
+    <a class="back" href="./">← Animate</a>
+    <h1>Characters</h1>
+  </header>
+
+  <section class="tools" aria-label="Your characters">
+    <div id="character-list" class="tool-row"></div>
+    <div class="row">
+      <button type="button" id="new-character">New character</button>
+      <button type="button" id="duplicate-character">Duplicate</button>
+      <button type="button" id="delete-character">Delete</button>
+    </div>
+    <label class="field">Name <input id="character-name" maxlength="60" autocomplete="off" /></label>
+  </section>
+
+  <div class="rig-layout">
+    <div class="rig-preview">
+      <div class="rig-frame"><div id="rig-stage" class="stage"></div><span id="pivot-marker" class="pivot-marker" hidden></span><p id="stage-error" class="stage-error" role="alert" hidden></p></div>
+      <div class="row" role="group" aria-label="What dragging does">
+        <button type="button" data-mode="move" aria-pressed="true">Move part</button>
+        <button type="button" data-mode="pivot" aria-pressed="false">Move pivot</button>
+        <button type="button" id="undo" disabled>↶ Undo</button>
+      </div>
+      <p class="hint">Tap a part to pick it. Drag to move it, or switch to Move pivot to set the point it turns around.</p>
+      <p id="save-status" class="status" role="status" aria-live="polite"></p>
+    </div>
+
+    <div class="rig-side">
+      <section class="tools" aria-label="Layers">
+        <h2>Layers</h2>
+        <div id="layers" class="layers"></div>
+        <button type="button" id="add-part">Add part</button>
+      </section>
+
+      <section id="part-panel" class="tools part-panel" aria-label="Selected part" hidden>
+        <h2>Part</h2>
+        <label class="field">Name <input id="part-name" maxlength="40" autocomplete="off" /></label>
+        <label class="field">Attached to <select id="part-parent"></select></label>
+        <label class="field">Look
+          <select id="part-shape">
+            <option value="rect">Box</option>
+            <option value="ellipse">Oval</option>
+            <option value="image">Picture</option>
+          </select>
+        </label>
+        <label class="field">Colour <input id="part-color" type="color" /></label>
+        <label class="field">Picture <input id="part-image" type="file" accept="image/*" /></label>
+        <div class="row">
+          <label class="field small">Width <input id="part-w" type="number" min="2" max="2000" inputmode="numeric" /></label>
+          <label class="field small">Height <input id="part-h" type="number" min="2" max="2000" inputmode="numeric" /></label>
+        </div>
+        <div class="row">
+          <button type="button" id="part-back">Send back</button>
+          <button type="button" id="part-forward">Bring forward</button>
+        </div>
+        <label class="check"><input id="part-eye" type="checkbox" /> Blinks like an eye</label>
+        <button type="button" id="delete-part">Delete part</button>
+      </section>
+    </div>
+  </div>
+</main>
+</body>
+</html>

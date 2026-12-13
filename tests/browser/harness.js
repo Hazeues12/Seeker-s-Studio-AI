@@ -5,7 +5,7 @@ import { serve } from './serve.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 
-export async function openStudio({ init } = {}) {
+export async function openStudio({ init, path = '/animate.html' } = {}) {
   const server = await serve(root);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -15,7 +15,7 @@ export async function openStudio({ init } = {}) {
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation',
     e => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI)));
   if (init) await page.addInitScript(init);
-  await page.goto(server.url + '/animate.html');
+  await page.goto(server.url + path);
   return { page, problems, close: async () => { await browser.close(); await server.close(); } };
 }
 
