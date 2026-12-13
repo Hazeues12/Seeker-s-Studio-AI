@@ -62,3 +62,23 @@ test('addFx near the end of the shot moves the clip back so it keeps its full le
   const a = addFx(anim(), 'impactFlash', 4);
   assert.deepEqual([a.fx[0].start, a.fx[0].end], [3.7, 4]);
 });
+import { addCastMember, removeCastMember, setSwap } from '../../engine/edit.js';
+test('addCastMember adds one key at the snapped time and spreads characters across the stage', () => {
+  let a = addCastMember(anim(), 'rin', 1.013);
+  assert.equal(a.cast.length, 2);
+  assert.deepEqual(a.cast[1], { rigId: 'rin', keys: [{ t: 1, ease: 'linear', pose: { x: 896, y: 540, scale: 1.4, flip: false, parts: {} } }] });
+  a = addCastMember(a, 'kai', 0);
+  assert.equal(a.cast[2].keys[0].pose.x, 384);
+});
+test('removeCastMember removes a member but keeps the last one', () => {
+  const a = addCastMember(anim(), 'rin', 0);
+  assert.deepEqual(removeCastMember(a, 0).cast.map(m => m.rigId), ['rin']);
+  const one = anim();
+  assert.equal(removeCastMember(one, 0), one);
+});
+test('setSwap auto-keys at the playhead and null removes the swap', () => {
+  const a = setSwap(anim(), 0, 'mouth', 'E', 1);
+  const key = a.cast[0].keys.find(k => k.t === 1);
+  assert.deepEqual(key.pose.swaps, { mouth: 'E' });
+  assert.deepEqual(setSwap(a, 0, 'mouth', null, 1).cast[0].keys.find(k => k.t === 1).pose.swaps, {});
+});

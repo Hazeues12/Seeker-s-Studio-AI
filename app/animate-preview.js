@@ -3,9 +3,11 @@ import { createStage, setBackgrounds } from '../engine/renderer.js';
 import { evaluate, frameCount, frameTime } from '../engine/timeline.js';
 import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
 import { exportMp4 } from '../engine/export.js';
-import { keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
+import { addCastMember, removeCastMember, setSwap, keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx } from '../engine/edit.js';
 import { renderTimeline, FX_LABELS } from './timeline-view.js';
-import { openStore, saveAnimation, loadAnimation } from '../engine/store.js';
+import { openStore, saveAnimation, loadAnimation, loadRigs } from '../engine/store.js';
+import { rootPart } from '../engine/rig.js';
+import { decodeImages } from '../engine/images.js';
 
 const $ = id => document.getElementById(id);
 const fmt = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
@@ -13,7 +15,7 @@ const UNDO_LIMIT = 100;
 const EASE_NAMES = { easeInOut: 'Smooth', linear: 'Linear', snap: 'Snap' };
 
 export const studio = {
-  stage: null, anim: starterShot, rigs: { [starterRig.id]: starterRig },
+  stage: null, anim: starterShot, rigs: { [starterRig.id]: starterRig }, images: new Map(),
   frame: 0, playing: false, selection: null, undoStack: []
 };
 globalThis.seekerAnimate = studio;
@@ -50,10 +52,77 @@ function refreshPanel() {
     $('selection-label').textContent = owner + ' key · ' + key.key.t.toFixed(2) + ' s';
     $('ease').value = key.key.ease in EASE_NAMES ? key.key.ease : 'easeInOut';
     $('delete-selection').disabled = key.keys.length <= 1;
+    renderSwapPickers(sel.track === 'camera' ? null : sel.track.cast, key.key);
   } else {
+    renderSwapPickers(null);
     $('selection-label').textContent = FX_LABELS[clip.type] + ' · ' + clip.start.toFixed(2) + '–' + clip.end.toFixed(2) + ' s';
     $('delete-selection').disabled = false;
   }
+}
+
+// One picker per swap set of the selected key's character; "(automatic)" leaves the set to blink/lip sync.
+function renderSwapPickers(castIndex, key) {
+  const box = $('swap-pickers');
+  box.replaceChildren();
+  if (castIndex == null) return;
+  const rig = studio.rigs[studio.anim.cast[castIndex]?.rigId];
+  for (const set of rig?.swaps || []) {
+    const select = document.createElement('select');
+    select.dataset.swap = set.id;
+    select.setAttribute('aria-label', set.label);
+    for (const name of ['', ...Object.keys(set.options)]) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name || '(automatic)';
+      select.append(option);
+    }
+    select.value = key.pose.swaps?.[set.id] ?? '';
+    select.disabled = !!studio.exporting;
+    select.addEventListener('change', () => {
+      studio.edit(a => setSwap(a, castIndex, set.id, select.value || null, key.t));
+    });
+    const label = document.createElement('label');
+    label.className = 'swap-picker';
+    label.append(set.label + ' ', select);
+    box.append(label);
+  }
+}
+
+function renderCast() {
+  const list = $('cast');
+  list.replaceChildren();
+  studio.anim.cast.forEach((member, index) => {
+    const item = document.createElement('li');
+    item.append(studio.rigs[member.rigId]?.name ?? member.rigId);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.dataset.removeCast = String(index);
+    remove.textContent = 'Remove';
+    remove.disabled = studio.anim.cast.length <= 1 || !!studio.exporting;
+    remove.addEventListener('click', () => {
+      studio.selection = null;
+      studio.edit(a => removeCastMember(a, index));
+    });
+    item.append(' ', remove);
+    list.append(item);
+  });
+  const select = $('add-cast'), chosen = select.value;
+  select.replaceChildren(...Object.values(studio.rigs).map(rig => {
+    const option = document.createElement('option');
+    option.value = rig.id;
+    option.textContent = rig.name ?? rig.id;
+    return option;
+  }));
+  if (chosen && studio.rigs[chosen]) select.value = chosen;
+}
+
+// The stage is rebuilt only when the cast changes (adding, removing, undo of either).
+let loadedCast = '';
+function syncStage() {
+  const cast = studio.anim.cast.map(member => member.rigId).join('|');
+  if (cast === loadedCast) return;
+  studio.stage.load(studio.anim, studio.rigs, studio.images);
+  loadedCast = cast;
 }
 
 function refresh() {
@@ -68,7 +137,9 @@ function refresh() {
     }
   });
   refreshPanel();
+  renderCast();
   $('undo').disabled = !studio.undoStack.length;
+  syncStage();
   show(studio.frame);
 }
 
@@ -113,6 +184,7 @@ function onPointer(e) {
     const pivot = studio.stage.pivotOnStage(e.castIndex, e.partId);
     drag = {
       ...e, t, base: studio.anim, moved: false, flip: pose.flip,
+      root: rootPart(studio.rigs[studio.anim.cast[e.castIndex].rigId]).id,
       startRotation: pose.parts[e.partId] ?? 0, startPos: { x: pose.x, y: pose.y },
       startWorld: studio.stage.toWorld(e.x, e.y), pivot,
       lastAngle: Math.atan2(e.y - pivot.y, e.x - pivot.x), turned: 0
@@ -133,7 +205,7 @@ function onPointer(e) {
       if (Math.hypot(e.x - drag.x, e.y - drag.y) * toScreen < TAP_SLOP) return;
       pushUndo(drag.base); drag.moved = true;
     }
-    if (drag.partId === 'torso') {
+    if (drag.partId === drag.root) {
       const w = studio.stage.toWorld(e.x, e.y);
       studio.anim = setPosition(drag.base, drag.castIndex, drag.startPos.x + w.x - drag.startWorld.x, drag.startPos.y + w.y - drag.startWorld.y, drag.t);
     } else {
@@ -218,6 +290,8 @@ const OPEN_TIMEOUT_MS = 2000; // some WebKit versions never answer indexedDB.ope
 async function loadSaved() {
   try {
     db = await Promise.race([openStore(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), OPEN_TIMEOUT_MS))]);
+    for (const rig of await loadRigs(db)) studio.rigs[rig.id] = rig;
+    studio.images = await decodeImages(Object.values(studio.rigs));
     const saved = await loadAnimation(db, starterShot.id);
     if (saved && canOpen(saved)) studio.anim = saved;
     else if (saved !== null) $('save-status').textContent = "Your saved shot couldn't be opened, so the starter is showing. It stays saved until you change something.";
@@ -228,7 +302,7 @@ async function loadSaved() {
 }
 
 // ---- export ----
-const editControls = () => [$('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button')];
+const editControls = () => [$('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), $('add-cast'), $('add-cast-button'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button, [data-remove-cast], [data-swap]')];
 let downloadUrl = null;
 async function runExport() {
   const button = $('export'), status = $('export-status'), link = $('download');
@@ -288,6 +362,12 @@ function wire() {
       refresh();
     });
   }
+  $('add-cast-button').addEventListener('click', () => {
+    const rigId = $('add-cast').value;
+    if (!studio.rigs[rigId]) return;
+    setPlaying(false);
+    studio.edit(a => addCastMember(a, rigId, frameTime(studio.frame, a.fps)));
+  });
   $('reset').addEventListener('click', () => {
     if (!confirm('Reset this shot to the starter animation?')) return;
     setPlaying(false);
@@ -302,7 +382,7 @@ async function start() {
   try {
     setBackgrounds(backgrounds);
     studio.stage = await createStage($('stage'), { width: studio.anim.width, height: studio.anim.height });
-    studio.stage.load(studio.anim, studio.rigs);
+    syncStage();
   } catch (error) {
     console.warn('stage start failed:', error && (error.stack || error.message));
     $('stage-error').textContent = "This browser couldn't start the animation stage.";

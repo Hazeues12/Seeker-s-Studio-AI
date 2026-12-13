@@ -16,6 +16,7 @@
     <a class="back" href="../">← Mason</a>
     <h1>Animate</h1>
     <span class="shot-name" id="shot-name">Seeker on the rooftop</span>
+    <a class="nav" href="characters.html">Characters</a>
   </header>
   <div class="stage-frame"><div id="stage" class="stage"></div><p id="stage-error" class="stage-error" role="alert" hidden></p></div>
   <div class="controls">
@@ -34,11 +35,20 @@
         <option value="linear">Linear</option>
         <option value="snap">Snap</option>
       </select>
+      <span id="swap-pickers" class="swap-pickers"></span>
       <button type="button" id="delete-selection">Delete</button>
     </div>
   </div>
   <p class="hint">Drag a body part to pose it at the playhead. Drag the body to move.</p>
   <div id="timeline" class="timeline" aria-label="Timeline"></div>
+  <section class="tools" aria-label="Characters in this shot">
+    <h2>Characters in this shot</h2>
+    <ul id="cast" class="cast"></ul>
+    <div class="row">
+      <select id="add-cast" aria-label="Character to add"></select>
+      <button type="button" id="add-cast-button">Add to shot</button>
+    </div>
+  </section>
   <section class="tools" aria-label="Camera">
     <h2>Camera</h2>
     <div class="tool-row">

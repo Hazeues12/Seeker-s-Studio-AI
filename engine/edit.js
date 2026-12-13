@@ -18,7 +18,7 @@ function keyAtPlayhead(anim, castIndex, t) {
   const time = snapTime(anim, t);
   let index = keyIndexAt(keys, time, anim.fps);
   if (index < 0) {
-    const { rigId, blink, ...pose } = evaluate(anim, time).cast[castIndex];
+    const { rigId, blink, swaps, ...pose } = evaluate(anim, time).cast[castIndex];
     keys.push({ t: time, ease: 'easeInOut', pose });
     keys.sort((a, b) => a.t - b.t);
     index = keys.findIndex(key => key.t === time);
@@ -86,5 +86,31 @@ export function addFx(anim, type, t) {
 export function removeFx(anim, id) {
   const next = clone(anim);
   next.fx = (next.fx || []).filter(clip => clip.id !== id);
+  return next;
+}
+
+// New cast members stand at the centre, then right, left, centre… so they do not all overlap.
+const CAST_SPOTS = [0.5, 0.7, 0.3];
+export function addCastMember(anim, rigId, t) {
+  const next = clone(anim);
+  const n = next.cast.length;
+  const x = Math.round(anim.width * CAST_SPOTS[n === 0 ? 0 : 1 + ((n - 1) % 2)]);
+  next.cast.push({ rigId, keys: [{ t: snapTime(anim, t), ease: 'linear', pose: { x, y: 540, scale: 1.4, flip: false, parts: {} } }] });
+  return next;
+}
+
+export function removeCastMember(anim, index) {
+  if (anim.cast.length <= 1) return anim;
+  const next = clone(anim);
+  next.cast.splice(index, 1);
+  return next;
+}
+
+// option null removes the swap from the key at the playhead (the set goes back to automatic).
+export function setSwap(anim, castIndex, setId, option, t) {
+  const [next, key] = keyAtPlayhead(anim, castIndex, t);
+  const swaps = { ...key.pose.swaps };
+  if (option == null) delete swaps[setId]; else swaps[setId] = option;
+  key.pose.swaps = swaps;
   return next;
 }
