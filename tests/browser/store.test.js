@@ -48,3 +48,29 @@ test('when storage is unavailable the editor still works', () => withStudio(asyn
   await page.click('button[data-fx="shake"]');
   assert.equal(await page.evaluate(() => globalThis.seekerAnimate.anim.fx.length), 1);
 }, { init: () => { IDBFactory.prototype.open = () => { throw new Error('blocked'); }; } }));
+
+test('a saved rig with a picture survives a reload and a damaged rig is skipped', () => withStudio(async page => {
+  await page.evaluate(async () => {
+    const { openStore, saveRig } = await import('/engine/store.js');
+    const { starterRig } = await import('/engine/starter.js');
+    const db = await openStore();
+    const rig = structuredClone(starterRig);
+    rig.id = 'rig-1'; rig.name = 'Rin';
+    rig.parts[0].shape = { type: 'image', w: 56, h: 100, image: new Blob([new Uint8Array(1234)], { type: 'image/png' }) };
+    await saveRig(db, rig);
+    await new Promise(r => { const tx = db.transaction('rigs', 'readwrite'); tx.objectStore('rigs').put({ id: 'bad' }); tx.oncomplete = r; });
+    db.close();
+  });
+  await reload(page);
+  const out = await page.evaluate(async () => {
+    const { openStore, loadRigs, deleteRig } = await import('/engine/store.js');
+    const db = await openStore();
+    const rigs = await loadRigs(db);
+    const result = { ids: rigs.map(r => r.id), name: rigs[0]?.name, size: rigs[0]?.parts[0].shape.image.size, isBlob: rigs[0]?.parts[0].shape.image instanceof Blob };
+    await deleteRig(db, 'rig-1');
+    result.after = (await loadRigs(db)).map(r => r.id);
+    db.close();
+    return result;
+  });
+  assert.deepEqual(out, { ids: ['rig-1'], name: 'Rin', size: 1234, isBlob: true, after: [] });
+}));

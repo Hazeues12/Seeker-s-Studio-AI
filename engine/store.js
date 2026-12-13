@@ -1,4 +1,5 @@
 // Seeker Studio: animations saved in this browser (IndexedDB), never uploaded.
+import { validateRig } from './rig.js';
 export const DB_NAME = 'seeker_studio_anim_v1';
 
 const promised = request => new Promise((resolve, reject) => {
@@ -34,4 +35,22 @@ export async function loadAnimation(db, id) {
   const record = await promised(db.transaction('animations').objectStore('animations').get(id));
   if (record === undefined) return null;
   return looksValid(record) ? record : false;
+}
+
+export async function saveRig(db, rig) {
+  const tx = db.transaction('rigs', 'readwrite');
+  tx.objectStore('rigs').put(structuredClone(rig));
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+}
+
+// Saved characters; records that are not valid rigs are skipped. A saved 'seeker' overrides the starter.
+export async function loadRigs(db) {
+  const records = await promised(db.transaction('rigs').objectStore('rigs').getAll());
+  return records.filter(record => { try { validateRig(record); return true; } catch { return false; } });
+}
+
+export async function deleteRig(db, id) {
+  const tx = db.transaction('rigs', 'readwrite');
+  tx.objectStore('rigs').delete(id);
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
 }
