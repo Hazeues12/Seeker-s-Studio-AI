@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/engine/*.test.js",
+    "test:browser": "node --test --test-concurrency=1 tests/browser/*.test.js"
+  }
+}

@@ -1,0 +1,65 @@
+// Seeker Studio animation engine: deterministic timeline evaluation.
+// evaluate(anim, t) is pure, so the preview and the MP4 export show identical frames.
+
+const curves = {
+  linear: u => u,
+  easeInOut: u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2),
+  snap: u => (u < 0.7 ? 0 : 1 - Math.pow(1 - (u - 0.7) / 0.3, 3))
+};
+
+export function ease(name, u) {
+  const curve = curves[name];
+  if (!curve) throw new Error('Unknown ease: ' + name);
+  return curve(Math.min(1, Math.max(0, u)));
+}
+
+const lerp = (a, b, k) => a + (b - a) * k;
+const byTime = keys => [...keys].sort((a, b) => a.t - b.t);
+
+// Finds the segment around t: returns [from, to, easedProgress].
+function segment(keys, t) {
+  const sorted = byTime(keys);
+  if (!sorted.length) return null;
+  if (t <= sorted[0].t) return [sorted[0], sorted[0], 0];
+  const last = sorted[sorted.length - 1];
+  if (t >= last.t) return [last, last, 0];
+  let i = 1;
+  while (sorted[i].t < t) i++;
+  const a = sorted[i - 1], b = sorted[i];
+  const span = b.t - a.t;
+  const u = span > 0 ? (t - a.t) / span : 1;
+  return [a, b, ease(b.ease || 'linear', u)];
+}
+
+function blendPose(a, b, k, u) {
+  const parts = {};
+  for (const id of new Set([...Object.keys(a.parts || {}), ...Object.keys(b.parts || {})])) {
+    parts[id] = lerp(a.parts?.[id] ?? 0, b.parts?.[id] ?? 0, k);
+  }
+  return {
+    x: lerp(a.x ?? 0, b.x ?? 0, k),
+    y: lerp(a.y ?? 0, b.y ?? 0, k),
+    scale: lerp(a.scale ?? 1, b.scale ?? 1, k),
+    flip: u >= 1 ? !!b.flip : !!a.flip,
+    parts
+  };
+}
+
+export function evaluate(anim, t) {
+  const cam = segment(anim.camera || [], t);
+  const camera = cam
+    ? { x: lerp(cam[0].x, cam[1].x, cam[2]), y: lerp(cam[0].y, cam[1].y, cam[2]), zoom: lerp(cam[0].zoom ?? 1, cam[1].zoom ?? 1, cam[2]) }
+    : { x: anim.width / 2, y: anim.height / 2, zoom: 1 };
+  const cast = (anim.cast || []).map(member => {
+    const seg = segment(member.keys || [], t);
+    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {} };
+    const [a, b, k] = seg;
+    // Raw (uneased) progress decides discrete values like flip.
+    const raw = a === b ? 0 : (t - a.t) / (b.t - a.t);
+    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw) };
+  });
+  return { camera, cast };
+}
+
+export const frameCount = anim => Math.round(anim.duration * anim.fps);
+export const frameTime = (i, fps) => i / fps;
