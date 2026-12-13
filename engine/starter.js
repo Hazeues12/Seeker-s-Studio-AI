@@ -13,6 +13,7 @@ const part = (id, parent, z, type, w, h, fill, pivot, rest, radius) => ({
 export const starterRig = {
   id: 'seeker',
   name: 'Seeker',
+  eyes: ['eyeL', 'eyeR'],
   parts: [
     part('torso', null, 0, 'rect', 56, 100, COAT, [28, 100], [0, 0], 14),
     part('legL', 'torso', -1, 'rect', 22, 110, PANTS, [11, 6], [-14, -4], 10),
@@ -44,6 +45,7 @@ export const starterShot = {
   width: 1280,
   height: 720,
   background: 'rooftop-night',
+  fx: [],
   cast: [{
     rigId: 'seeker',
     keys: [

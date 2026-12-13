@@ -1,5 +1,6 @@
 // Seeker Studio animation engine: deterministic timeline evaluation.
 // evaluate(anim, t) is pure, so the preview and the MP4 export show identical frames.
+import { evaluateFx, shakeOffset, blinkAmount } from './fx.js';
 
 const curves = {
   linear: u => u,
@@ -50,15 +51,19 @@ export function evaluate(anim, t) {
   const camera = cam
     ? { x: lerp(cam[0].x, cam[1].x, cam[2]), y: lerp(cam[0].y, cam[1].y, cam[2]), zoom: lerp(cam[0].zoom ?? 1, cam[1].zoom ?? 1, cam[2]) }
     : { x: anim.width / 2, y: anim.height / 2, zoom: 1 };
-  const cast = (anim.cast || []).map(member => {
+  const shake = shakeOffset(anim, t);
+  camera.x += shake.dx;
+  camera.y += shake.dy;
+  const cast = (anim.cast || []).map((member, index) => {
+    const blink = member.blink === false ? 0 : blinkAmount(member.rigId, index, t);
     const seg = segment(member.keys || [], t);
-    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {} };
+    if (!seg) return { rigId: member.rigId, x: 0, y: 0, scale: 1, flip: false, parts: {}, blink };
     const [a, b, k] = seg;
     // Raw (uneased) progress decides discrete values like flip.
     const raw = a === b ? 0 : (t - a.t) / (b.t - a.t);
-    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw) };
+    return { rigId: member.rigId, ...blendPose(a.pose, b.pose, k, raw), blink };
   });
-  return { camera, cast };
+  return { camera, cast, fx: evaluateFx(anim, t) };
 }
 
 export const frameCount = anim => Math.round(anim.duration * anim.fps);
