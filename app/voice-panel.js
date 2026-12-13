@@ -143,6 +143,7 @@ export function initVoicePanel(studio, { getDb, setPlaying }) {
     },
     stop: () => { stopRecording(); studio.player.stop(); },
     stopRecording,
+    recording: () => !!recorder,
     enable: () => { for (const control of voiceControls()) control.disabled = false; },
     // { audio, failed }: failed means there were lines to hear but the mix could not be made.
     async mix() {

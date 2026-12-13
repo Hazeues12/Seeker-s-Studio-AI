@@ -59,3 +59,7 @@ select { min-height: 44px; border-radius: 12px; border: 1px solid #2e3354; backg
 .clip.voice { background: #23465a; }
 .clip.voice.missing { background: #4a2f2f; }
 #voice-status:empty { display: none; }
+
+.shot-switch { display: flex; gap: 6px; width: 100%; max-width: 420px; }
+.shot-switch button { flex: 1; padding: 0 12px; }
+.shot-switch button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(255, 126, 182, .12); }

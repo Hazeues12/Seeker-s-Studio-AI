@@ -1,11 +1,15 @@
 // Animate page: play, scrub, pose by dragging, timeline, camera and effects, undo, export.
 import { createStage, setBackgrounds } from '../engine/renderer.js';
 import { evaluate, frameCount, frameTime } from '../engine/timeline.js';
-import { starterRig, starterShot, backgrounds } from '../engine/starter.js';
+import { starterRig, starterShot, starter3dShot, backgrounds } from '../engine/starter.js';
+import { createStage3d } from '../engine/stage3d.js';
+import { starterModel } from '../engine/models.js';
+import { initPose3dPanel } from './pose3d-panel.js';
 import { exportMp4 } from '../engine/export.js';
-import { addCastMember, removeCastMember, setSwap, keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx, removeVoiceLine } from '../engine/edit.js';
+import { addCastMember, removeCastMember, setSwap, keyIndexAt, setPartRotation, setPosition, setKeyEase, deleteKey, applyCameraPreset, addFx, removeFx, removeVoiceLine, applyPose, setBoneRotation } from '../engine/edit.js';
 import { renderTimeline, FX_LABELS } from './timeline-view.js';
-import { openStore, saveAnimation, loadAnimation, loadRigs } from '../engine/store.js';
+import { openStore, saveAnimation, loadAnimation, loadRigs, loadModels } from '../engine/store.js';
+import { boneRotation } from '../engine/poses3d.js';
 import { rootPart } from '../engine/rig.js';
 import { decodeImages } from '../engine/images.js';
 import { initVoicePanel } from './voice-panel.js';
@@ -17,7 +21,14 @@ const EASE_NAMES = { easeInOut: 'Smooth', linear: 'Linear', snap: 'Snap' };
 
 export const studio = {
   stage: null, anim: starterShot, rigs: { [starterRig.id]: starterRig }, images: new Map(),
-  frame: 0, playing: false, selection: null, undoStack: []
+  frame: 0, playing: false, selection: null, undoStack: [],
+  mode: '2d', rigs2d: { [starterRig.id]: starterRig }, models: {}, modelRigs: {}
+};
+const SHOT_KEY = 'seekerShot';
+const starterFor = mode => (mode === '3d' ? starter3dShot : starterShot);
+const HINTS = {
+  '2d': 'Drag a body part to pose it at the playhead. Drag the body to move.',
+  '3d': 'Drag a joint to pose it. Choose Bend, Twist or Turn. Drag the floor to move.'
 };
 globalThis.seekerAnimate = studio;
 
@@ -73,6 +84,7 @@ function renderSwapPickers(castIndex, key) {
   const box = $('swap-pickers');
   box.replaceChildren();
   if (castIndex == null) return;
+  if (studio.mode === '3d') { box.append(pose3d.faceSelect(castIndex, key)); return; }
   const rig = studio.rigs[studio.anim.cast[castIndex]?.rigId];
   for (const set of rig?.swaps || []) {
     const select = document.createElement('select');
@@ -128,9 +140,19 @@ function renderCast() {
 let loadedCast = '';
 function syncStage() {
   const cast = studio.anim.cast.map(member => member.rigId).join('|');
-  if (cast === loadedCast) return;
-  studio.stage.load(studio.anim, studio.rigs, studio.images);
+  if (cast === loadedCast) return studio.stageLoaded;
   loadedCast = cast;
+  if (studio.mode === '3d') {
+    // 3D characters load asynchronously; the frame is redrawn once they are in.
+    const stage = studio.stage;
+    studio.stageLoaded = stage.load(studio.anim, studio.models)
+      .then(() => { if (studio.stage === stage) show(studio.frame); })
+      .catch(error => { console.warn('3D load failed:', error?.message); $('save-status').textContent = "A 3D character couldn't be loaded."; });
+  } else {
+    studio.stage.load(studio.anim, studio.rigs, studio.images);
+    studio.stageLoaded = Promise.resolve();
+  }
+  return studio.stageLoaded;
 }
 
 function refresh() {
@@ -148,6 +170,7 @@ function refresh() {
   refreshPanel();
   renderCast();
   voice.refresh();
+  pose3d.refresh();
   $('undo').disabled = !studio.undoStack.length;
   syncStage();
   show(studio.frame);
@@ -183,8 +206,57 @@ let drag = null;
 const degrees = rad => (rad * 180) / Math.PI;
 const TAP_SLOP = 6; // screen pixels a finger may wobble before a tap becomes a drag
 
+// 3D posing: a joint turns on the chosen axis as the finger moves sideways; anywhere else moves the character.
+const PX_PER_M = 320;
+function onPointer3d(e) {
+  if (e.phase === 'down') {
+    drag = null;
+    setPlaying(false);
+    const sel = studio.selection?.kind === 'key' && studio.selection.track !== 'camera' ? studio.selection.track.cast : 0;
+    const castIndex = e.castIndex ?? sel;
+    if (!studio.anim.cast[castIndex]) return;
+    const t = frameTime(studio.frame, studio.anim.fps);
+    const state = evaluate(studio.anim, t), pose = state.cast[castIndex];
+    const bone = e.bone && e.bone !== 'hips' ? e.bone : null;
+    const axis = pose3d.axis();
+    drag = { ...e, castIndex, bone, axis, t, base: studio.anim, moved: false, zoom: state.camera.zoom || 1,
+      start: bone ? boneRotation(pose.parts, bone)[axis] : 0, startPos: { x: pose.x, y: pose.y } };
+    return;
+  }
+  if (!drag) return;
+  if (e.phase === 'cancel') {
+    if (drag.moved) { studio.anim = drag.base; studio.undoStack.pop(); }
+    drag = null;
+    show(studio.frame);
+    return;
+  }
+  if (e.phase === 'move') {
+    if (!drag.moved) {
+      const toScreen = studio.stage.canvas.getBoundingClientRect().width / studio.anim.width;
+      if (Math.hypot(e.x - drag.x, e.y - drag.y) * toScreen < TAP_SLOP) return;
+      pushUndo(drag.base); drag.moved = true;
+    }
+    if (drag.bone) {
+      const angle = Math.max(-180, Math.min(180, drag.start + (e.x - drag.x) * 0.5));
+      studio.anim = setBoneRotation(drag.base, drag.castIndex, drag.bone, drag.axis, Math.round(angle), drag.t);
+    } else {
+      // Screen pixels to stage pixels at the character's depth (35° lens, 4.2 m away at zoom 1).
+      const k = PX_PER_M / ((studio.anim.height / (2 * 4.2 * Math.tan(17.5 * Math.PI / 180))) * drag.zoom);
+      studio.anim = setPosition(drag.base, drag.castIndex, Math.round(drag.startPos.x + (e.x - drag.x) * k), Math.round(drag.startPos.y + (e.y - drag.y) * k), drag.t);
+    }
+    show(studio.frame);
+    return;
+  }
+  if (e.phase === 'up') {
+    const moved = drag.moved;
+    drag = null;
+    if (moved) changed();
+  }
+}
+
 function onPointer(e) {
   if (studio.exporting) return;
+  if (studio.mode === '3d') return onPointer3d(e);
   if (e.phase === 'down') {
     drag = null;
     if (e.partId == null) return;
@@ -269,7 +341,7 @@ studio.refresh = refresh;
 
 // ---- autosave (this browser only) ----
 let db = null, saveTimer = 0, savedClipIds = [], savedDamaged = false;
-let voice = null;
+let voice = null, pose3d = null;
 async function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = 0;
@@ -303,30 +375,114 @@ function canOpen(anim) {
 }
 
 const OPEN_TIMEOUT_MS = 2000; // some WebKit versions never answer indexedDB.open
-async function loadSaved() {
+async function openDb() {
   try {
     db = await Promise.race([openStore(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), OPEN_TIMEOUT_MS))]);
-    for (const rig of await loadRigs(db)) studio.rigs[rig.id] = rig;
-    const saved = await loadAnimation(db, starterShot.id);
-    savedClipIds = Array.isArray(saved?.voice) ? saved.voice.map(line => line?.clipId).filter(Boolean) : [];
-    savedDamaged = saved === false; // its recordings stay until the shot is replaced
-    // A character deleted on the Characters page keeps its place in the shot as a stand-in, never losing the shot.
-    const missing = saved ? [...new Set(saved.cast.map(member => member.rigId).filter(id => !studio.rigs[id]))] : [];
-    for (const id of missing) studio.rigs[id] = { ...structuredClone(starterRig), id, name: 'Deleted character', standIn: true };
-    if (saved && canOpen(saved)) {
-      studio.anim = saved;
-      if (missing.length) $('save-status').textContent = 'A character in this shot was deleted, so a stand-in is showing in their place.';
-    } else if (saved !== null) $('save-status').textContent = "Your saved shot couldn't be opened, so the starter is showing. It stays saved until you change something.";
-    // Only the pictures of characters in the shot; others decode when they are added.
-    studio.images = await decodeImages(studio.anim.cast.map(member => studio.rigs[member.rigId]).filter(Boolean));
+    for (const rig of await loadRigs(db)) studio.rigs2d[rig.id] = rig;
+    for (const model of await loadModels(db).catch(() => [])) studio.models[model.id] = model;
+    // Recordings used by either saved shot are kept; a damaged shot keeps every recording.
+    for (const id of [starterShot.id, starter3dShot.id]) {
+      const saved = await loadAnimation(db, id);
+      if (saved === false) savedDamaged = true;
+      if (Array.isArray(saved?.voice)) savedClipIds.push(...saved.voice.map(line => line?.clipId).filter(Boolean));
+    }
   } catch {
     db = null;
     $('save-status').textContent = 'Autosave is off in this browser.';
   }
+  const starter = starterModel();
+  studio.models[starter.id] = starter;
+}
+
+// Loads the 2D or 3D shot into studio.anim (falling back to its starter).
+async function openShot(mode) {
+  studio.mode = mode;
+  const starter = starterFor(mode);
+  if (mode === '3d') {
+    studio.modelRigs = Object.fromEntries(Object.values(studio.models).map(m => [m.id, { id: m.id, name: m.name }]));
+    studio.rigs = studio.modelRigs;
+  } else studio.rigs = studio.rigs2d;
+  studio.anim = structuredClone(starter);
+  let message = '';
+  if (db) {
+    try {
+      const saved = await loadAnimation(db, starter.id);
+      // A character deleted on the Characters page keeps its place in the shot as a stand-in, never losing the shot.
+      const missing = saved ? [...new Set(saved.cast.map(member => member.rigId).filter(id => !studio.rigs[id]))] : [];
+      for (const id of missing) {
+        studio.rigs[id] = mode === '3d' ? { id, name: 'Deleted character', standIn: true } : { ...structuredClone(starterRig), id, name: 'Deleted character', standIn: true };
+      }
+      if (saved && canOpen(saved)) {
+        studio.anim = saved;
+        if (missing.length) message = mode === '3d' ? 'A 3D character in this shot was deleted, so a stand-in is showing in their place.' : 'A character in this shot was deleted, so a stand-in is showing in their place.';
+      } else if (saved !== null) message = "Your saved shot couldn't be opened, so the starter is showing. It stays saved until you change something.";
+    } catch {
+      message = "Your saved shot couldn't be opened, so the starter is showing.";
+    }
+  }
+  if (db) $('save-status').textContent = message; // without storage, "Autosave is off" stays
+  // Only the pictures of characters in the shot; others decode when they are added.
+  studio.images = mode === '3d' ? new Map() : await decodeImages(studio.anim.cast.map(member => studio.rigs[member.rigId]).filter(Boolean));
+}
+
+async function makeStage() {
+  const host = $('stage'), size = { width: studio.anim.width, height: studio.anim.height };
+  studio.stage = studio.mode === '3d' ? await createStage3d(host, size) : await createStage(host, size);
+  loadedCast = '';
+  studio.stage.onPointer(onPointer);
+  await syncStage();
+}
+
+function dropStage() {
+  const stage = studio.stage;
+  studio.stage = null;
+  if (!stage) return;
+  if (stage.dispose) stage.dispose(); else stage.destroy();
+}
+
+function showMode() {
+  for (const button of document.querySelectorAll('[data-shot]')) button.setAttribute('aria-pressed', String(button.dataset.shot === studio.mode));
+  pose3d.show(studio.mode === '3d');
+  $('hint').textContent = HINTS[studio.mode];
+  $('shot-name').textContent = studio.mode === '3d' ? 'Seeker 3D on the rooftop' : 'Seeker on the rooftop';
+  document.body.dataset.shotMode = studio.mode;
+}
+
+let switching = false;
+async function switchShot(mode) {
+  if (switching || mode === studio.mode || studio.exporting) return;
+  if (voice.recording()) { $('voice-status').textContent = 'Stop recording before changing shots.'; return; }
+  switching = true;
+  document.body.dataset.stage = 'loading';
+  try {
+    if (saveTimer) await saveNow();
+    setPlaying(false);
+    voice.stop();
+    drag = null;
+    dropStage();
+    studio.undoStack = [];
+    studio.selection = null;
+    studio.frame = 0;
+    await openShot(mode);
+    try { localStorage.setItem(SHOT_KEY, mode); } catch { /* private mode */ }
+    if (db) await voice.load(db, [], { prune: false });
+    await makeStage();
+    $('scrub').max = String(frameCount(studio.anim));
+    showMode();
+    refresh();
+    show(0);
+  } catch (error) {
+    console.warn('shot switch failed:', error?.message);
+    $('stage-error').textContent = "This browser couldn't start the animation stage.";
+    $('stage-error').hidden = false;
+  } finally {
+    switching = false;
+    document.body.dataset.stage = studio.stage ? 'ready' : 'error';
+  }
 }
 
 // ---- export ----
-const editControls = () => [...voice.controls(), $('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), $('add-cast'), $('add-cast-button'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button, [data-remove-cast], [data-swap]')];
+const editControls = () => [...voice.controls(), ...pose3d.controls(), ...document.querySelectorAll('[data-shot], [data-face]'), $('play'), $('scrub'), $('undo'), $('reset'), $('ease'), $('delete-selection'), $('add-cast'), $('add-cast-button'), ...document.querySelectorAll('[data-camera], [data-fx], #timeline button, [data-remove-cast], [data-swap]')];
 let downloadUrl = null;
 async function runExport() {
   const button = $('export'), status = $('export-status'), link = $('download');
@@ -396,6 +552,15 @@ function wire() {
     const rigId = $('add-cast').value;
     if (!studio.rigs[rigId]) return;
     setPlaying(false);
+    if (studio.mode === '3d') {
+      // A 3D character joins standing at full size.
+      studio.edit(a => {
+        const t = frameTime(studio.frame, a.fps), next = addCastMember(a, rigId, t), index = next.cast.length - 1;
+        next.cast[index].keys[0].pose.scale = 1;
+        return applyPose(next, index, 'stand', t);
+      });
+      return;
+    }
     if (db && rigId !== starterRig.id) {
       // Re-read: the character may have been changed or deleted on the Characters page since this page opened.
       const fresh = (await loadRigs(db).catch(() => null))?.find(rig => rig.id === rigId);
@@ -414,21 +579,25 @@ function wire() {
     if (!confirm('Reset this shot to the starter animation?')) return;
     setPlaying(false);
     studio.selection = null;
-    studio.edit(() => structuredClone(starterShot));
+    studio.edit(() => structuredClone(starterFor(studio.mode)));
   });
-  studio.stage.onPointer(onPointer);
+  for (const button of document.querySelectorAll('[data-shot]')) button.addEventListener('click', () => switchShot(button.dataset.shot));
 }
 
 async function start() {
   voice = initVoicePanel(studio, { getDb: () => db, setPlaying });
-  await loadSaved();
+  pose3d = initPose3dPanel(studio, { setPlaying });
+  await openDb();
+  let mode = '2d';
+  try { mode = localStorage.getItem(SHOT_KEY) === '3d' ? '3d' : '2d'; } catch { /* private mode */ }
+  await openShot(mode);
+  showMode();
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear saved voices and shots
   if (db) await voice.load(db, savedClipIds, { prune: !savedDamaged });
   else document.body.dataset.pruned = 'yes';
   try {
     setBackgrounds(backgrounds);
-    studio.stage = await createStage($('stage'), { width: studio.anim.width, height: studio.anim.height });
-    syncStage();
+    await makeStage();
   } catch (error) {
     console.warn('stage start failed:', error && (error.stack || error.message));
     $('stage-error').textContent = "This browser couldn't start the animation stage.";

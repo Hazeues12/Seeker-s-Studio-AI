@@ -17,6 +17,10 @@
     <h1>Animate</h1>
     <span class="shot-name" id="shot-name">Seeker on the rooftop</span>
     <a class="nav" href="characters.html">Characters</a>
+    <div id="shot-switch" class="shot-switch" role="group" aria-label="Shot">
+      <button type="button" data-shot="2d" aria-pressed="true">2D shot</button>
+      <button type="button" data-shot="3d" aria-pressed="false">3D shot</button>
+    </div>
   </header>
   <div class="stage-frame"><div id="stage" class="stage"></div><p id="stage-error" class="stage-error" role="alert" hidden></p></div>
   <div class="controls">
@@ -45,8 +49,22 @@
       <button type="button" id="delete-selection">Delete</button>
     </div>
   </div>
-  <p class="hint">Drag a body part to pose it at the playhead. Drag the body to move.</p>
+  <p class="hint" id="hint">Drag a body part to pose it at the playhead. Drag the body to move.</p>
   <div id="timeline" class="timeline" aria-label="Timeline"></div>
+  <section class="tools" id="pose3d" aria-label="Pose" hidden>
+    <h2>Pose</h2>
+    <div id="pose-presets" class="tool-row"></div>
+    <div class="row">
+      <label class="check">Drag turns
+        <select id="bone-axis" aria-label="What dragging a joint does">
+          <option value="z">Bend</option>
+          <option value="y">Twist</option>
+          <option value="x">Turn</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="on-twos" /> Animate on twos</label>
+    </div>
+  </section>
   <section class="tools" aria-label="Characters in this shot">
     <h2>Characters in this shot</h2>
     <ul id="cast" class="cast"></ul>
